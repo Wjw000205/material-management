@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.test-tmp/
+.venv/
+venv/
+
+# Node.js
+node_modules/
+dist/
+.vite/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Runtime data and generated artifacts
+artifacts/
+backend/storage/
+*.log
+
+# Bundled local tools
+tools/
+
+# Editor and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Codex local state
+.agents/
+.codex/
+docs/superpowers/
