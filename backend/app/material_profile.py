@@ -79,7 +79,7 @@ def material_object_profile(object_id: str) -> dict[str, Any] | None:
     return {
         "object": _public_entity(selected),
         "summary": {
-            "related_count": max(0, len(related) - 1),
+            "related_count": len(related) - 1,
             "evidence_count": len(evidence),
             "risk_count": risk_count,
             "completeness": completeness,
@@ -369,19 +369,13 @@ def _relationship_item(
 
 
 def _relationship_summary(relationships: list[dict[str, Any]]) -> dict[str, Any]:
-    if not relationships:
-        return {
-            "relationship_completeness": 0,
-            "weakest_dimension": "待建立",
-            "weakest_dimension_key": "",
-        }
-    weakest = min(relationships, key=lambda item: int(item.get("coverage", 0)))
+    weakest = min(relationships, key=lambda item: item["coverage"])
     return {
         "relationship_completeness": round(
-            sum(int(item.get("coverage", 0)) for item in relationships) / len(relationships)
+            sum(item["coverage"] for item in relationships) / len(relationships)
         ),
-        "weakest_dimension": weakest.get("label", "待建立"),
-        "weakest_dimension_key": weakest.get("key", ""),
+        "weakest_dimension": weakest["label"],
+        "weakest_dimension_key": weakest["key"],
     }
 
 
@@ -398,21 +392,21 @@ def _gate_readiness(
     evidence_refs: list[str] = []
     blocking_items: list[str] = []
     for relationship in relationships:
-        key = str(relationship.get("key") or "")
-        coverage = int(relationship.get("coverage") or 0)
-        threshold = int(thresholds.get(key, 70))
-        status = str(relationship.get("status") or "待补齐")
+        key = relationship["key"]
+        coverage = relationship["coverage"]
+        threshold = thresholds[key]
+        status = relationship["status"]
         passed = coverage >= threshold and status != "待补齐"
         item = {
             "key": key,
-            "label": relationship.get("label"),
+            "label": relationship["label"],
             "coverage": coverage,
             "threshold": threshold,
             "status": status,
             "passed": passed,
-            "source_id": relationship.get("source_id"),
-            "source_title": relationship.get("source_title"),
-            "evidence_ids": relationship.get("evidence_ids", []),
+            "source_id": relationship["source_id"],
+            "source_title": relationship["source_title"],
+            "evidence_ids": relationship["evidence_ids"],
         }
         criteria.append(item)
         evidence_refs.extend(str(ref) for ref in item["evidence_ids"] if str(ref))
@@ -421,9 +415,7 @@ def _gate_readiness(
         elif status in {"需复核", "待补强"}:
             blocking_items.append(f"{item['label']}已达覆盖门槛，但状态为{status}")
 
-    average_coverage = round(
-        sum(int(item.get("coverage") or 0) for item in criteria) / max(1, len(criteria))
-    )
+    average_coverage = round(sum(item["coverage"] for item in criteria) / len(criteria))
     score = max(0, min(100, average_coverage - min(18, risk_count * 4)))
     passed_count = sum(1 for item in criteria if item["passed"])
     if passed_count < len(criteria):

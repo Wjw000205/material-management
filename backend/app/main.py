@@ -88,7 +88,7 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
+@app.get("/system/health")
 def health() -> dict[str, str]:
     return {
         "status": "ok",
@@ -97,7 +97,7 @@ def health() -> dict[str, str]:
     }
 
 
-@app.post("/api/auth/login")
+@app.post("/auth/login")
 def auth_login(request: LoginRequest) -> dict[str, Any]:
     session = authenticate_user(request.username, request.password)
     if session is None:
@@ -105,7 +105,7 @@ def auth_login(request: LoginRequest) -> dict[str, Any]:
     return session
 
 
-@app.get("/api/auth/session")
+@app.get("/auth/session")
 def auth_session(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     session = session_from_authorization(authorization)
     if session is None:
@@ -116,24 +116,24 @@ def auth_session(authorization: str | None = Header(default=None)) -> dict[str, 
     }
 
 
-@app.get("/api/bootstrap")
+@app.get("/workspace/navigation")
 def bootstrap() -> dict[str, Any]:
     return repository.bootstrap()
 
 
-@app.get("/api/modules")
+@app.get("/workspace/modules")
 def list_modules() -> list[dict[str, Any]]:
     return repository.list_modules()
 
 
-@app.get("/api/modules/{module_key}/records")
+@app.get("/workspace/modules/{module_key}/records")
 def module_records(module_key: str) -> list[dict[str, Any]]:
     if repository.get_module(module_key) is None:
         raise HTTPException(status_code=404, detail="Module not found")
     return repository.list_module_records(module_key)
 
 
-@app.get("/api/modules/{module_key}/page-data")
+@app.get("/workspace/modules/{module_key}/page-data")
 def module_page_data(module_key: str) -> dict[str, Any]:
     page = repository.page_data(module_key)
     if page is None:
@@ -141,7 +141,7 @@ def module_page_data(module_key: str) -> dict[str, Any]:
     return page
 
 
-@app.post("/api/data-uploads", status_code=201)
+@app.post("/testing/data-uploads", status_code=201)
 async def create_data_upload(
     file: UploadFile = File(...),
     material_object_id: str = Form(default=""),
@@ -172,7 +172,7 @@ async def create_data_upload(
     }
 
 
-@app.get("/api/data-uploads")
+@app.get("/testing/data-uploads")
 def list_data_uploads(
     module_key: str = Query(default="data-import", max_length=128),
     limit: int = Query(default=20, ge=1, le=100),
@@ -181,7 +181,7 @@ def list_data_uploads(
     return {"total": len(uploads), "uploads": uploads, "storage": repository.source}
 
 
-@app.get("/api/data-uploads/{upload_id}")
+@app.get("/testing/data-uploads/{upload_id}")
 def get_data_upload(upload_id: str) -> dict[str, Any]:
     upload = repository.get_data_upload(upload_id)
     if upload is None:
@@ -189,7 +189,7 @@ def get_data_upload(upload_id: str) -> dict[str, Any]:
     return upload
 
 
-@app.get("/api/data-uploads/{upload_id}/download")
+@app.get("/testing/data-uploads/{upload_id}/download")
 def download_data_upload(upload_id: str) -> FileResponse:
     upload = repository.get_data_upload(upload_id)
     if upload is None:
@@ -204,7 +204,7 @@ def download_data_upload(upload_id: str) -> FileResponse:
     )
 
 
-@app.delete("/api/data-uploads/{upload_id}")
+@app.delete("/testing/data-uploads/{upload_id}")
 def delete_data_upload(upload_id: str) -> dict[str, Any]:
     upload = repository.delete_data_upload(upload_id)
     if upload is None:
@@ -213,7 +213,7 @@ def delete_data_upload(upload_id: str) -> dict[str, Any]:
     return {"status": "deleted", "upload_id": upload_id}
 
 
-@app.get("/api/modules/{module_key}/operation-template")
+@app.get("/workspace/modules/{module_key}/operation-template")
 def module_operation_template(module_key: str) -> dict[str, Any]:
     module = repository.get_module(module_key)
     if module is None:
@@ -221,7 +221,7 @@ def module_operation_template(module_key: str) -> dict[str, Any]:
     return build_operation_template(module)
 
 
-@app.post("/api/modules/{module_key}/operations/ai-fill")
+@app.post("/workspace/modules/{module_key}/operations/ai-fill")
 def module_operation_ai_fill(module_key: str, request: OperationAiFillRequest) -> dict[str, Any]:
     module = repository.get_module(module_key)
     if module is None:
@@ -248,7 +248,7 @@ def module_operation_ai_fill(module_key: str, request: OperationAiFillRequest) -
     }
 
 
-@app.post("/api/modules/{module_key}/operations")
+@app.post("/workspace/modules/{module_key}/operations")
 def module_operation_submit(module_key: str, request: OperationSubmitRequest) -> dict[str, Any]:
     module = repository.get_module(module_key)
     if module is None:
@@ -276,17 +276,17 @@ def module_operation_submit(module_key: str, request: OperationSubmitRequest) ->
     }
 
 
-@app.get("/api/projects")
+@app.get("/research/projects")
 def list_projects() -> list[dict[str, Any]]:
     return PROJECTS
 
 
-@app.get("/api/materials")
+@app.get("/research/materials")
 def list_materials() -> list[dict[str, Any]]:
     return MATERIALS
 
 
-@app.get("/api/material-search")
+@app.get("/research/materials/search")
 def material_search(
     q: str = Query(default="", max_length=120),
     scope: Literal[
@@ -304,7 +304,7 @@ def material_search(
     return search_material_entities(q.strip(), scope, limit)
 
 
-@app.get("/api/material-objects/{object_id}/profile")
+@app.get("/research/material-objects/{object_id}/profile")
 def material_profile(object_id: str) -> dict[str, Any]:
     profile = material_object_profile(object_id)
     if profile is None:
@@ -312,38 +312,35 @@ def material_profile(object_id: str) -> dict[str, Any]:
     return profile
 
 
-@app.post("/api/material-objects/compare")
+@app.post("/research/material-objects/compare")
 def material_compare(request: MaterialCompareRequest) -> dict[str, Any]:
-    try:
-        comparison = compare_material_objects(request.object_ids)
-    except ValueError as error:
-        raise HTTPException(status_code=400, detail=str(error)) from error
+    if len(set(request.object_ids)) != len(request.object_ids):
+        raise HTTPException(status_code=400, detail="Material comparison requires 2 to 4 unique object ids")
+    comparison = compare_material_objects(request.object_ids)
     if comparison is None:
         raise HTTPException(status_code=404, detail="One or more material research objects were not found")
     return comparison
 
 
-@app.post("/api/ai/chat")
+@app.post("/assistant/chat")
 async def ai_chat(request: ChatRequest) -> dict[str, Any]:
     return await MaterialAIClient().chat(request.message)
 
 
-@app.get("/api/ai/tools")
+@app.get("/assistant/tools")
 def ai_tools() -> dict[str, Any]:
     return registered_ai_tools()
 
 
-@app.post("/api/ai/tool-run")
+@app.post("/assistant/tools/run")
 def ai_tool_run(request: AiToolRunRequest) -> dict[str, Any]:
-    if repository.page_data(request.module_key) is None:
-        raise HTTPException(status_code=404, detail="Module page data not found")
     result = run_registered_ai_tool(request.module_key, request.instruction, request.context)
-    if result.get("error"):
-        raise HTTPException(status_code=404, detail=result["error"])
+    if result is None:
+        raise HTTPException(status_code=404, detail="Module page data not found")
     return result
 
 
-@app.post("/api/agent/run")
+@app.post("/assistant/runs")
 def agent_run(request: AgentRunRequest) -> dict[str, Any]:
     if repository.page_data(request.module_key) is None:
         raise HTTPException(status_code=404, detail="Module page data not found")
@@ -376,7 +373,7 @@ def agent_run(request: AgentRunRequest) -> dict[str, Any]:
     }
 
 
-@app.post("/api/agent/drafts/{draft_id}/confirm")
+@app.post("/assistant/drafts/{draft_id}/confirm")
 def confirm_agent_draft(draft_id: str) -> dict[str, Any]:
     draft = repository.update_agent_draft_status(draft_id, "confirmed")
     if draft is None:
@@ -389,7 +386,7 @@ def confirm_agent_draft(draft_id: str) -> dict[str, Any]:
     }
 
 
-@app.post("/api/agent/drafts/{draft_id}/discard")
+@app.post("/assistant/drafts/{draft_id}/discard")
 def discard_agent_draft(draft_id: str) -> dict[str, Any]:
     draft = repository.update_agent_draft_status(draft_id, "discarded")
     if draft is None:
@@ -401,6 +398,6 @@ def discard_agent_draft(draft_id: str) -> dict[str, Any]:
     }
 
 
-@app.get("/api/screenshot-pages")
+@app.get("/workspace/screenshot-pages")
 def screenshot_pages() -> list[dict[str, str]]:
     return repository.screenshot_pages()

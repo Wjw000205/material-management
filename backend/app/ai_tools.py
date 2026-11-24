@@ -61,10 +61,12 @@ def registered_ai_tools() -> dict[str, Any]:
     }
 
 
-def run_registered_ai_tool(module_key: str, instruction: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+def run_registered_ai_tool(
+    module_key: str, instruction: str, context: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
     page = repository.page_data(module_key)
     if page is None:
-        return {"error": "Module page data not found"}
+        return None
 
     query_result = query_material_database(module_key, instruction, context or {}, page)
     selected_tool = select_chart_tool(instruction, module_key, query_result)

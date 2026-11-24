@@ -8,11 +8,11 @@ const uploadSource = readFileSync(resolve('src/components/DataImportWorkspace.vu
 
 describe('material test data upload workflow', () => {
   it('connects the data-import page to persisted backend records', () => {
-    expect(appSource).toContain("axios.get('/api/data-uploads'")
-    expect(appSource).toContain("axios.post('/api/data-uploads', body)")
+    expect(appSource).toContain("axios.get('/testing/data-uploads'")
+    expect(appSource).toContain("axios.post('/testing/data-uploads', body)")
     expect(appSource).toContain('new FormData()')
     expect(appSource).toContain("body.append('material_object_id'")
-    expect(appSource).toContain("axios.delete(`/api/data-uploads/${upload.upload_id}`)")
+    expect(appSource).toContain("axios.delete(`/testing/data-uploads/${upload.upload_id}`)")
     expect(appSource).toContain("responseType: 'blob'")
   })
 

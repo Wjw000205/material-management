@@ -50,10 +50,10 @@ class MaterialAIClient:
                 response.raise_for_status()
                 body = response.json()
             content = body["choices"][0]["message"]["content"]
-            routed["answer"] = content
-            routed["mode"] = "remote-ai-with-local-tools"
-            return routed
-        except Exception as exc:  # pragma: no cover - network failures depend on local credentials.
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, IndexError, TypeError) as exc:
             routed["mode"] = "local-tool-router-fallback"
             routed["notice"] = f"远程AI调用失败，已回退到本地工具结果：{type(exc).__name__}"
             return routed
+        routed["answer"] = content
+        routed["mode"] = "remote-ai-with-local-tools"
+        return routed

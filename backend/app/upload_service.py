@@ -34,7 +34,7 @@ def _safe_filename(filename: str) -> str:
 
 
 def _decode_text(content: bytes) -> tuple[str, str]:
-    for encoding in ("utf-8-sig", "utf-8", "gb18030"):
+    for encoding in ("utf-8-sig", "gb18030"):
         try:
             return content.decode(encoding), encoding
         except UnicodeDecodeError:
@@ -85,8 +85,6 @@ def _parse_delimited(content: bytes, suffix: str) -> dict[str, Any]:
         raise UploadValidationError("文件至少需要一行表头和一行数据")
 
     columns = _column_keys(raw_rows[0])
-    if not columns:
-        raise UploadValidationError("未识别到有效字段")
 
     values: list[dict[str, str]] = []
     for raw_row in raw_rows[1:5001]:
@@ -103,8 +101,7 @@ def _parse_delimited(content: bytes, suffix: str) -> dict[str, Any]:
         column["non_empty"] = len(source)
 
     numeric_columns = [column for column in columns if column["type"] == "number"]
-    first_column = columns[0]
-    x_column = numeric_columns[0] if len(numeric_columns) >= 2 and first_column["type"] == "number" else first_column
+    x_column = columns[0]
     series_columns = [column for column in numeric_columns if column["key"] != x_column["key"]][:3]
     if not series_columns and numeric_columns:
         series_columns = numeric_columns[:1]
@@ -114,12 +111,12 @@ def _parse_delimited(content: bytes, suffix: str) -> dict[str, Any]:
         "type": "line" if series_columns else "empty",
         "x_key": x_column["key"],
         "x_label": x_column["label"],
-        "labels": [row.get(x_column["key"]) or str(index + 1) for index, row in enumerate(chart_rows)],
+        "labels": [row[x_column["key"]] or str(index + 1) for index, row in enumerate(chart_rows)],
         "series": [
             {
                 "key": column["key"],
                 "label": column["label"],
-                "values": [_number(row.get(column["key"])) for row in chart_rows],
+                "values": [_number(row[column["key"]]) for row in chart_rows],
             }
             for column in series_columns
         ],

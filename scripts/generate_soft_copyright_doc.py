@@ -305,9 +305,9 @@ def add_login_feature_page(doc: Document):
         doc,
         ["环节", "用户操作", "系统处理结果"],
         [
-            ("登录认证", "输入平台账号和密码，点击“登录系统”。", "调用 POST /api/auth/login 校验用户，返回 token、角色、部门和权限信息。"),
-            ("会话恢复", "刷新页面或重新打开系统。", "读取本地 token 并调用 GET /api/auth/session 校验，校验通过后加载业务页面。"),
-            ("进入主页", "登录后进入研发驾驶舱或用户指定页面。", "继续加载 /api/bootstrap、页面数据、AI工具和业务填写模板。"),
+            ("登录认证", "输入平台账号和密码，点击“登录系统”。", "调用 POST /auth/login 校验用户，返回 token、角色、部门和权限信息。"),
+            ("会话恢复", "刷新页面或重新打开系统。", "读取本地 token 并调用 GET /auth/session 校验，校验通过后加载业务页面。"),
+            ("进入主页", "登录后进入研发驾驶舱或用户指定页面。", "继续加载 /workspace/navigation、页面数据和业务填写模板。"),
             ("注销退出", "点击主页右上角“注销”或左侧 Dashboard 退出按钮。", "清除 token、页面缓存和当前会话状态，并回到登录页。"),
         ],
         widths=[1.0, 3.1, 3.0],
@@ -552,8 +552,8 @@ def add_runtime_delivery_notes(doc: Document):
         [
             ("启动脚本", "start_system.ps1", "启动 FastAPI 后端与 Vue3 前端，便于本地演示和验收。"),
             ("前端入口", "http://127.0.0.1:5173", "进入新材料研发项目智能管理系统的业务界面。"),
-            ("后端健康检查", "http://127.0.0.1:8000/api/health", "用于确认后端服务和接口路由处于可用状态。"),
-            ("AI 对话接口", "POST /api/ai/chat", "通过自然语言触发表单填报、材料对比、配方优化和实验方案生成。"),
+            ("后端健康检查", "http://127.0.0.1:8000/system/health", "用于确认后端服务和接口路由处于可用状态。"),
+            ("AI 对话接口", "POST /assistant/chat", "通过自然语言触发表单填报、材料对比、配方优化和实验方案生成。"),
         ],
     )
     add_compact_table(
@@ -569,10 +569,10 @@ def add_runtime_delivery_notes(doc: Document):
         doc,
         ["后端接口", "数据来源", "页面使用方式"],
         [
-            ("GET /api/pages", "MySQL new_material.modules 与模拟种子数据", "前端加载 63 个新材料研发页面、分类、指标和专题配置。"),
-            ("GET /api/pages/{key}", "projects、materials、tasks、experiments 聚合结果", "页面进入后按模块获取指标、图表、表单字段和本地预览记录。"),
-            ("POST /api/records", "项目、材料、实验室和测试记录表", "用于项目填写、材料导入、实验室信息维护、任务分发等业务录入。"),
-            ("POST /api/agent/run", "注册工具与数据库查询结果", "AI 根据用户指令调用材料对比、进度图、走势图、报表生成等工具。"),
+            ("GET /workspace/modules", "MySQL new_material.modules 与模拟种子数据", "前端加载 63 个新材料研发页面、分类、指标和专题配置。"),
+            ("GET /workspace/modules/{key}/page-data", "projects、materials、tasks、experiments 聚合结果", "页面进入后按模块获取指标、图表、表单字段和本地预览记录。"),
+            ("POST /workspace/modules/{key}/operations", "项目、材料、实验室和测试记录表", "用于项目填写、材料导入、实验室信息维护、任务分发等业务录入。"),
+            ("POST /assistant/runs", "注册工具与数据库查询结果", "AI 根据用户指令调用材料对比、进度图、走势图、报表生成等工具。"),
         ],
         font_size=8.0,
     )

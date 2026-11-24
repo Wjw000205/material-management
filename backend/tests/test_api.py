@@ -18,7 +18,7 @@ def test_material_data_upload_is_stored_parsed_listed_downloaded_and_deleted(tmp
     ).encode("utf-8")
 
     response = client.post(
-        "/api/data-uploads",
+        "/testing/data-uploads",
         files={"file": ("LLZO-S017-EIS.csv", content, "text/csv")},
         data={
             "material_object_id": "MAT-LLZO-042",
@@ -39,15 +39,15 @@ def test_material_data_upload_is_stored_parsed_listed_downloaded_and_deleted(tmp
     assert len(upload["preview"]) == 4
     assert (tmp_path / upload["stored_name"]).read_bytes() == content
 
-    listing = client.get("/api/data-uploads", params={"module_key": "data-import"})
+    listing = client.get("/testing/data-uploads", params={"module_key": "data-import"})
     assert listing.status_code == 200
     assert any(item["upload_id"] == upload["upload_id"] for item in listing.json()["uploads"])
 
-    download = client.get(f"/api/data-uploads/{upload['upload_id']}/download")
+    download = client.get(f"/testing/data-uploads/{upload['upload_id']}/download")
     assert download.status_code == 200
     assert download.content == content
 
-    deleted = client.delete(f"/api/data-uploads/{upload['upload_id']}")
+    deleted = client.delete(f"/testing/data-uploads/{upload['upload_id']}")
     assert deleted.status_code == 200
     assert not (tmp_path / upload["stored_name"]).exists()
 
@@ -56,7 +56,7 @@ def test_material_data_upload_rejects_unsupported_file_types(tmp_path, monkeypat
     monkeypatch.setattr(upload_service, "STORAGE_ROOT", tmp_path)
 
     response = client.post(
-        "/api/data-uploads",
+        "/testing/data-uploads",
         files={"file": ("unsafe.exe", b"not-a-dataset", "application/octet-stream")},
     )
 
@@ -66,7 +66,7 @@ def test_material_data_upload_rejects_unsupported_file_types(tmp_path, monkeypat
 
 def test_auth_login_returns_session_for_material_platform_user():
     response = client.post(
-        "/api/auth/login",
+        "/auth/login",
         json={"username": "admin", "password": "admin123"},
     )
 
@@ -80,12 +80,12 @@ def test_auth_login_returns_session_for_material_platform_user():
 
 def test_auth_session_validates_bearer_token():
     login = client.post(
-        "/api/auth/login",
+        "/auth/login",
         json={"username": "researcher", "password": "material123"},
     ).json()
 
     response = client.get(
-        "/api/auth/session",
+        "/auth/session",
         headers={"Authorization": f"Bearer {login['token']}"},
     )
 
@@ -97,7 +97,7 @@ def test_auth_session_validates_bearer_token():
 
 def test_auth_login_rejects_invalid_password():
     response = client.post(
-        "/api/auth/login",
+        "/auth/login",
         json={"username": "admin", "password": "wrong-password"},
     )
 
@@ -105,7 +105,7 @@ def test_auth_login_rejects_invalid_password():
 
 
 def test_modules_are_new_material_specific_and_cover_soft_copyright_pages():
-    response = client.get("/api/modules")
+    response = client.get("/workspace/modules")
 
     assert response.status_code == 200
     modules = response.json()
@@ -116,7 +116,7 @@ def test_modules_are_new_material_specific_and_cover_soft_copyright_pages():
 
 
 def test_modules_do_not_include_soft_copyright_export_as_product_feature():
-    response = client.get("/api/modules")
+    response = client.get("/workspace/modules")
 
     assert response.status_code == 200
     modules = response.json()
@@ -125,7 +125,7 @@ def test_modules_do_not_include_soft_copyright_export_as_product_feature():
 
 
 def test_material_search_returns_cross_entity_research_results_and_facets():
-    response = client.get("/api/material-search", params={"q": "LLZO", "scope": "all"})
+    response = client.get("/research/materials/search", params={"q": "LLZO", "scope": "all"})
 
     assert response.status_code == 200
     body = response.json()
@@ -147,7 +147,7 @@ def test_material_search_returns_cross_entity_research_results_and_facets():
 
 
 def test_material_search_scope_switches_the_same_query_to_test_data():
-    response = client.get("/api/material-search", params={"q": "导热", "scope": "test"})
+    response = client.get("/research/materials/search", params={"q": "导热", "scope": "test"})
 
     assert response.status_code == 200
     body = response.json()
@@ -157,8 +157,8 @@ def test_material_search_scope_switches_the_same_query_to_test_data():
 
 
 def test_material_search_suggestions_follow_the_current_research_object_scope():
-    project_response = client.get("/api/material-search", params={"scope": "project"})
-    test_response = client.get("/api/material-search", params={"scope": "test"})
+    project_response = client.get("/research/materials/search", params={"scope": "project"})
+    test_response = client.get("/research/materials/search", params={"scope": "test"})
 
     assert project_response.status_code == 200
     assert test_response.status_code == 200
@@ -172,7 +172,7 @@ def test_material_search_suggestions_follow_the_current_research_object_scope():
 
 
 def test_material_project_index_covers_multiple_material_routes():
-    response = client.get("/api/material-search", params={"scope": "project"})
+    response = client.get("/research/materials/search", params={"scope": "project"})
 
     assert response.status_code == 200
     body = response.json()
@@ -189,9 +189,9 @@ def test_material_project_index_covers_multiple_material_routes():
 
 
 def test_material_search_exposes_formula_and_characterization_scopes():
-    formula_response = client.get("/api/material-search", params={"q": "LLZO", "scope": "formula"})
+    formula_response = client.get("/research/materials/search", params={"q": "LLZO", "scope": "formula"})
     characterization_response = client.get(
-        "/api/material-search",
+        "/research/materials/search",
         params={"q": "LLZO", "scope": "characterization"},
     )
 
@@ -206,13 +206,13 @@ def test_material_search_exposes_formula_and_characterization_scopes():
 
 
 def test_material_search_rejects_unknown_scope():
-    response = client.get("/api/material-search", params={"scope": "unknown"})
+    response = client.get("/research/materials/search", params={"scope": "unknown"})
 
     assert response.status_code == 422
 
 
 def test_material_object_profile_links_lineage_properties_and_evidence():
-    response = client.get("/api/material-objects/SMP-LLZO-2607-017/profile")
+    response = client.get("/research/material-objects/SMP-LLZO-2607-017/profile")
 
     assert response.status_code == 200
     body = response.json()
@@ -278,7 +278,7 @@ def test_material_object_profile_links_lineage_properties_and_evidence():
 
 
 def test_material_project_profile_links_high_nickel_evidence_chain():
-    response = client.get("/api/material-objects/MAT-P-2026-001/profile")
+    response = client.get("/research/material-objects/MAT-P-2026-001/profile")
 
     assert response.status_code == 200
     body = response.json()
@@ -297,14 +297,14 @@ def test_material_project_profile_links_high_nickel_evidence_chain():
 
 
 def test_material_object_profile_returns_404_for_unknown_object():
-    response = client.get("/api/material-objects/NOT-A-MATERIAL/profile")
+    response = client.get("/research/material-objects/NOT-A-MATERIAL/profile")
 
     assert response.status_code == 404
 
 
 def test_material_object_comparison_returns_ranked_scores_and_raw_property_matrix():
     response = client.post(
-        "/api/material-objects/compare",
+        "/research/material-objects/compare",
         json={
             "object_ids": [
                 "SMP-LLZO-2607-017",
@@ -332,11 +332,11 @@ def test_material_object_comparison_returns_ranked_scores_and_raw_property_matri
 
 def test_material_object_comparison_rejects_duplicates_and_unknown_ids():
     duplicate = client.post(
-        "/api/material-objects/compare",
+        "/research/material-objects/compare",
         json={"object_ids": ["SMP-LLZO-2607-017", "SMP-LLZO-2607-017"]},
     )
     unknown = client.post(
-        "/api/material-objects/compare",
+        "/research/material-objects/compare",
         json={"object_ids": ["SMP-LLZO-2607-017", "NOT-A-MATERIAL"]},
     )
 
@@ -345,7 +345,7 @@ def test_material_object_comparison_rejects_duplicates_and_unknown_ids():
 
 
 def test_bootstrap_returns_sidebar_groups_from_backend():
-    response = client.get("/api/bootstrap")
+    response = client.get("/workspace/navigation")
 
     assert response.status_code == 200
     body = response.json()
@@ -356,7 +356,7 @@ def test_bootstrap_returns_sidebar_groups_from_backend():
 
 
 def test_module_page_data_contains_render_models():
-    response = client.get("/api/modules/overview-workbench/page-data")
+    response = client.get("/workspace/modules/overview-workbench/page-data")
 
     assert response.status_code == 200
     body = response.json()
@@ -369,7 +369,7 @@ def test_module_page_data_contains_render_models():
 
 
 def test_dashboard_page_data_contains_hover_detail_evidence():
-    response = client.get("/api/modules/overview/page-data")
+    response = client.get("/workspace/modules/overview/page-data")
 
     assert response.status_code == 200
     visual = response.json()["visual_model"]
@@ -402,7 +402,7 @@ def test_material_topic_pages_expose_selectable_domain_evidence():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["topicExplorer"]
@@ -423,7 +423,7 @@ def test_test_analysis_pages_expose_domain_specific_reading_nodes():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["analysisExplorer"]
@@ -447,7 +447,7 @@ def test_material_data_pages_expose_selectable_material_evidence():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["dataExplorer"]
@@ -455,7 +455,7 @@ def test_material_data_pages_expose_selectable_material_evidence():
         assert all(item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
         assert all("高镍三元 / 石墨烯 / LLZO" not in record["material"] for record in visual["records"])
 
-    formula = client.get("/api/modules/material-library/page-data").json()["visual_model"]
+    formula = client.get("/workspace/modules/material-library/page-data").json()["visual_model"]
     assert any("Ta₂O₅" in item["label"] for item in formula["dataExplorer"]["items"])
 
 
@@ -468,19 +468,19 @@ def test_knowledge_pages_expose_page_specific_material_evidence():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         explorer = response.json()["visual_model"]["knowledgeExplorer"]
         assert len(explorer["items"]) == expected_count
         assert all(item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
 
-    literature = client.get("/api/modules/literature/page-data").json()["visual_model"]
+    literature = client.get("/workspace/modules/literature/page-data").json()["visual_model"]
     assert any("Ta-LLZO" in item["label"] for item in literature["knowledgeExplorer"]["items"])
 
 
 def test_laboratory_pages_expose_material_specific_operations():
     for module_key in ("equipment-booking", "reagent-safety"):
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["labExplorer"]
@@ -488,9 +488,9 @@ def test_laboratory_pages_expose_material_specific_operations():
         assert all(item.get("code") and item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
         assert all("PEEK复合试样" not in record["material"] for record in visual["records"])
 
-    equipment = client.get("/api/modules/equipment-booking/page-data").json()["visual_model"]
+    equipment = client.get("/workspace/modules/equipment-booking/page-data").json()["visual_model"]
     assert any(item["code"] == "SEM-03" and item["conflict"] for item in equipment["labExplorer"]["items"])
-    safety = client.get("/api/modules/reagent-safety/page-data").json()["visual_model"]
+    safety = client.get("/workspace/modules/reagent-safety/page-data").json()["visual_model"]
     assert any("Li₆PS₅Cl" in item["label"] and item["alert"] for item in safety["labExplorer"]["items"])
 
 
@@ -503,7 +503,7 @@ def test_governance_pages_expose_material_specific_control_evidence():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["governanceExplorer"]
@@ -511,15 +511,15 @@ def test_governance_pages_expose_material_specific_control_evidence():
         assert all(item.get("code") and item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
         assert all("LLZO中试项目记录" not in record["material"] for record in visual["records"])
 
-    approvals = client.get("/api/modules/approval-flow/page-data").json()["visual_model"]
+    approvals = client.get("/workspace/modules/approval-flow/page-data").json()["visual_model"]
     assert any(item.get("returned") and "Li₆PS₅Cl" in item["label"] for item in approvals["governanceExplorer"]["items"])
-    audit = client.get("/api/modules/system-log/page-data").json()["visual_model"]
+    audit = client.get("/workspace/modules/system-log/page-data").json()["visual_model"]
     assert sum(1 for item in audit["governanceExplorer"]["items"] if item.get("anomalous")) == 2
 
 
 def test_commercial_pages_expose_customer_and_competitor_material_evidence():
     for module_key in ("customer-samples", "competitor"):
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["commercialExplorer"]
@@ -527,9 +527,9 @@ def test_commercial_pages_expose_customer_and_competitor_material_evidence():
         assert all(item.get("code") and item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
         assert all("PPS/CF复合粒料" not in record["material"] for record in visual["records"])
 
-    samples = client.get("/api/modules/customer-samples/page-data").json()["visual_model"]
+    samples = client.get("/workspace/modules/customer-samples/page-data").json()["visual_model"]
     assert any("Ta-LLZO" in item["label"] and item["score"] == 80 for item in samples["commercialExplorer"]["items"])
-    competitors = client.get("/api/modules/competitor/page-data").json()["visual_model"]
+    competitors = client.get("/workspace/modules/competitor/page-data").json()["visual_model"]
     assert any("LLZO" in item["label"] and "FTO" in item["evidence"] for item in competitors["commercialExplorer"]["items"])
 
 
@@ -544,7 +544,7 @@ def test_project_management_pages_expose_material_decision_nodes():
     }
 
     for module_key, expected_count in expected_counts.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         visual = response.json()["visual_model"]
         explorer = visual["projectExplorer"]
@@ -552,8 +552,8 @@ def test_project_management_pages_expose_material_decision_nodes():
         assert all(item.get("value") and item.get("status") and item.get("detail") and item.get("evidence") for item in explorer["items"])
         assert all("高镍三元 / 石墨烯 / LLZO" not in record["material"] for record in visual["records"])
 
-    portfolio = client.get("/api/modules/project-portfolio/page-data").json()["visual_model"]
-    budget = client.get("/api/modules/budget/page-data").json()["visual_model"]
+    portfolio = client.get("/workspace/modules/project-portfolio/page-data").json()["visual_model"]
+    budget = client.get("/workspace/modules/budget/page-data").json()["visual_model"]
     assert any("LLZO" in item["label"] for item in portfolio["projectExplorer"]["items"])
     assert sum(item["planned"] for item in budget["projectExplorer"]["items"]) == 680
 
@@ -567,11 +567,11 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
     }
 
     for module_key, expected in expected_traces.items():
-        response = client.get(f"/api/modules/{module_key}/page-data")
+        response = client.get(f"/workspace/modules/{module_key}/page-data")
         assert response.status_code == 200
         assert [step["title"] for step in response.json()["trace_steps"]] == expected
 
-    carbon = client.get("/api/modules/carbon-footprint/page-data").json()
+    carbon = client.get("/workspace/modules/carbon-footprint/page-data").json()
     assert [item["label"] for item in carbon["visual_model"]["matrix"]] == [
         "锂镍钴原料",
         "前驱体合成",
@@ -584,7 +584,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "减排潜力",
     ]
 
-    supply = client.get("/api/modules/cost-supply/page-data").json()
+    supply = client.get("/workspace/modules/cost-supply/page-data").json()
     assert [item["label"] for item in supply["visual_model"]["matrix"]] == [
         "锂盐成本",
         "镍钴前驱体",
@@ -597,7 +597,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "单位材料成本",
     ]
 
-    experiment_plan = client.get("/api/modules/experiment-plan/page-data").json()
+    experiment_plan = client.get("/workspace/modules/experiment-plan/page-data").json()
     assert [item["label"] for item in experiment_plan["visual_model"]["matrix"]] == [
         "材料体系",
         "实验目标",
@@ -610,7 +610,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "方案状态",
     ]
 
-    screening = client.get("/api/modules/high-throughput/page-data").json()
+    screening = client.get("/workspace/modules/high-throughput/page-data").json()
     assert [item["label"] for item in screening["visual_model"]["matrix"]] == [
         "配方空间",
         "掺杂梯度",
@@ -623,7 +623,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "放大优先级",
     ]
 
-    simulation = client.get("/api/modules/simulation-tasks/page-data").json()
+    simulation = client.get("/workspace/modules/simulation-tasks/page-data").json()
     assert [item["label"] for item in simulation["visual_model"]["matrix"]] == [
         "计算方法",
         "材料体系",
@@ -636,7 +636,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "实验映射",
     ]
 
-    scale_up = client.get("/api/modules/scale-up/page-data").json()
+    scale_up = client.get("/workspace/modules/scale-up/page-data").json()
     assert [item["label"] for item in scale_up["visual_model"]["matrix"]] == [
         "材料路线",
         "放大倍数",
@@ -649,7 +649,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "中试就绪度",
     ]
 
-    pilot_batches = client.get("/api/modules/pilot-batches/page-data").json()
+    pilot_batches = client.get("/workspace/modules/pilot-batches/page-data").json()
     assert [item["label"] for item in pilot_batches["visual_model"]["matrix"]] == [
         "材料体系",
         "中试批次",
@@ -662,7 +662,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "客户样包",
     ]
 
-    thermal_window = client.get("/api/modules/thermal-window/page-data").json()
+    thermal_window = client.get("/workspace/modules/thermal-window/page-data").json()
     assert [item["label"] for item in thermal_window["visual_model"]["matrix"]] == [
         "材料体系",
         "热处理路线",
@@ -675,7 +675,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "窗口置信度",
     ]
 
-    coating_process = client.get("/api/modules/coating-process/page-data").json()
+    coating_process = client.get("/workspace/modules/coating-process/page-data").json()
     assert [item["label"] for item in coating_process["visual_model"]["matrix"]] == [
         "材料体系",
         "涂层路线",
@@ -688,7 +688,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
         "性能预测",
     ]
 
-    printing_parameters = client.get("/api/modules/printing-parameters/page-data").json()
+    printing_parameters = client.get("/workspace/modules/printing-parameters/page-data").json()
     assert [item["label"] for item in printing_parameters["visual_model"]["matrix"]] == [
         "材料体系",
         "成形路线",
@@ -703,7 +703,7 @@ def test_industry_pages_keep_domain_specific_traces_and_material_dimensions():
 
 
 def test_module_records_endpoint_returns_page_specific_mock_records():
-    response = client.get("/api/modules/nanomaterial/records")
+    response = client.get("/workspace/modules/nanomaterial/records")
 
     assert response.status_code == 200
     records = response.json()
@@ -715,7 +715,7 @@ def test_module_records_endpoint_returns_page_specific_mock_records():
 
 
 def test_page_data_merges_database_mock_records_into_workbench():
-    response = client.get("/api/modules/nanomaterial/page-data")
+    response = client.get("/workspace/modules/nanomaterial/page-data")
 
     assert response.status_code == 200
     body = response.json()
@@ -727,13 +727,13 @@ def test_page_data_merges_database_mock_records_into_workbench():
 
 
 def test_unknown_module_page_data_returns_404():
-    response = client.get("/api/modules/not-a-module/page-data")
+    response = client.get("/workspace/modules/not-a-module/page-data")
 
     assert response.status_code == 404
 
 
 def test_operation_template_exposes_module_specific_business_entry():
-    response = client.get("/api/modules/project-initiation/operation-template")
+    response = client.get("/workspace/modules/project-initiation/operation-template")
 
     assert response.status_code == 200
     body = response.json()
@@ -747,9 +747,9 @@ def test_operation_template_exposes_module_specific_business_entry():
 
 
 def test_material_data_operation_cards_use_page_specific_titles():
-    material = client.get("/api/modules/material-library/operation-template").json()
-    sample = client.get("/api/modules/sample-tracking/operation-template").json()
-    characterization = client.get("/api/modules/characterization/operation-template").json()
+    material = client.get("/workspace/modules/material-library/operation-template").json()
+    sample = client.get("/workspace/modules/sample-tracking/operation-template").json()
+    characterization = client.get("/workspace/modules/characterization/operation-template").json()
 
     titles = [material["title"], sample["title"], characterization["title"]]
     assert material["title"] == "材料配方库信息导入"
@@ -760,7 +760,7 @@ def test_material_data_operation_cards_use_page_specific_titles():
 
 
 def test_governance_operations_expose_distinct_interactive_forms():
-    response = client.get("/api/modules/report-center/operation-template")
+    response = client.get("/workspace/modules/report-center/operation-template")
 
     assert response.status_code == 200
     body = response.json()
@@ -791,7 +791,7 @@ def test_governance_operations_expose_distinct_interactive_forms():
 
 def test_operation_ai_fill_returns_structured_values_for_current_module():
     response = client.post(
-        "/api/modules/experiment-plan/operations/ai-fill",
+        "/workspace/modules/experiment-plan/operations/ai-fill",
         json={
             "operation_type": "experiment_plan",
             "instruction": "为LLZO固态电解质生成实验方案，目标离子电导率1e-3 S/cm",
@@ -814,7 +814,7 @@ def test_operation_ai_fill_returns_structured_values_for_current_module():
 
 def test_operation_ai_fill_uses_selected_material_research_context():
     response = client.post(
-        "/api/modules/material-library/operations/ai-fill",
+        "/workspace/modules/material-library/operations/ai-fill",
         json={
             "operation_type": "material_import",
             "instruction": "生成后续实验方案",
@@ -839,7 +839,7 @@ def test_operation_ai_fill_uses_selected_material_research_context():
 
 def test_operation_ai_fill_returns_fields_for_selected_governance_flow():
     response = client.post(
-        "/api/modules/report-center/operations/ai-fill",
+        "/workspace/modules/report-center/operations/ai-fill",
         json={
             "operation_type": "report_request",
             "instruction": "为当前LLZO样品生成研发周报订阅",
@@ -867,7 +867,7 @@ def test_operation_ai_fill_returns_fields_for_selected_governance_flow():
 
 def test_operation_ai_fill_uses_object_properties_and_evidence_summary():
     response = client.post(
-        "/api/modules/ai-assistant/operations/ai-fill",
+        "/workspace/modules/ai-assistant/operations/ai-fill",
         json={
             "operation_type": "ai_form_fill",
             "instruction": "根据当前LLZO样品补齐材料主数据",
@@ -895,7 +895,7 @@ def test_operation_ai_fill_uses_object_properties_and_evidence_summary():
 
 def test_operation_submit_persists_record_and_page_data_returns_recent_records():
     save_response = client.post(
-        "/api/modules/material-library/operations",
+        "/workspace/modules/material-library/operations",
         json={
             "operation_type": "material_import",
             "values": {
@@ -927,7 +927,7 @@ def test_operation_submit_persists_record_and_page_data_returns_recent_records()
     assert record["operation_type"] == "material_import"
     assert record["research_context"]["title"] == "NCM811-A"
 
-    page_response = client.get("/api/modules/material-library/page-data")
+    page_response = client.get("/workspace/modules/material-library/page-data")
     assert page_response.status_code == 200
     records = page_response.json().get("operation_records", [])
     saved = next(item for item in records if item["record_id"] == record["record_id"])
@@ -936,7 +936,7 @@ def test_operation_submit_persists_record_and_page_data_returns_recent_records()
 
 def test_operation_endpoints_reject_unknown_flow_and_missing_required_fields():
     unknown = client.post(
-        "/api/modules/material-library/operations/ai-fill",
+        "/workspace/modules/material-library/operations/ai-fill",
         json={
             "operation_type": "not_a_material_flow",
             "instruction": "生成材料记录",
@@ -944,7 +944,7 @@ def test_operation_endpoints_reject_unknown_flow_and_missing_required_fields():
         },
     )
     missing = client.post(
-        "/api/modules/material-library/operations",
+        "/workspace/modules/material-library/operations",
         json={
             "operation_type": "sample_register",
             "values": {"sample_code": "SMP-ONLY-CODE"},
@@ -958,7 +958,7 @@ def test_operation_endpoints_reject_unknown_flow_and_missing_required_fields():
 
 
 def test_ai_tools_are_registered_for_database_backed_chart_generation():
-    response = client.get("/api/ai/tools")
+    response = client.get("/assistant/tools")
 
     assert response.status_code == 200
     body = response.json()
@@ -972,7 +972,7 @@ def test_ai_tools_are_registered_for_database_backed_chart_generation():
 
 def test_ai_tool_run_reads_database_and_returns_comparison_chart_spec():
     response = client.post(
-        "/api/ai/tool-run",
+        "/assistant/tools/run",
         json={
             "module_key": "material-library",
             "instruction": "读取数据库，生成LLZO和高镍正极材料的对比图",
@@ -992,7 +992,7 @@ def test_ai_tool_run_reads_database_and_returns_comparison_chart_spec():
 
 def test_ai_tool_run_generates_project_progress_chart_from_page_data():
     response = client.post(
-        "/api/ai/tool-run",
+        "/assistant/tools/run",
         json={
             "module_key": "milestone-gantt",
             "instruction": "根据数据库生成项目进度图和里程碑完成情况",
@@ -1020,7 +1020,7 @@ def test_ai_tool_run_scopes_chart_to_current_research_object():
         "module_key": "sample-tracking",
     }
     response = client.post(
-        "/api/ai/tool-run",
+        "/assistant/tools/run",
         json={
             "module_key": "material-library",
             "instruction": "读取数据库并生成当前对象的项目走势图",
@@ -1048,7 +1048,7 @@ def test_ai_tool_run_scopes_chart_to_current_research_object():
 
 def test_ai_chat_uses_tool_router_without_requiring_live_secret():
     response = client.post(
-        "/api/ai/chat",
+        "/assistant/chat",
         json={
             "message": "帮我填写一个石墨烯导热复合材料研发项目表单，目标导热系数大于8W/mK。"
         },
@@ -1063,7 +1063,7 @@ def test_ai_chat_uses_tool_router_without_requiring_live_secret():
 
 def test_agent_run_generates_confirmable_form_fill_draft():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "ai-form-fill",
             "instruction": "帮我填写LLZO固态电解质立项表，目标离子电导率1e-3 S/cm。",
@@ -1084,7 +1084,7 @@ def test_agent_run_generates_confirmable_form_fill_draft():
 
 def test_agent_run_generates_material_metric_deviation_draft():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "electrochemical",
             "instruction": (
@@ -1118,9 +1118,9 @@ def test_agent_run_generates_material_metric_deviation_draft():
 
 
 def test_agent_run_generates_material_five_dimension_relationship_draft():
-    profile = client.get("/api/material-objects/SMP-LLZO-2607-017/profile").json()
+    profile = client.get("/research/material-objects/SMP-LLZO-2607-017/profile").json()
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "sample-tracking",
             "instruction": (
@@ -1156,9 +1156,9 @@ def test_agent_run_generates_material_five_dimension_relationship_draft():
 
 
 def test_agent_summary_uses_material_stage_and_five_dimension_gap():
-    profile = client.get("/api/material-objects/SMP-LLZO-2607-017/profile").json()
+    profile = client.get("/research/material-objects/SMP-LLZO-2607-017/profile").json()
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "sample-tracking",
             "instruction": "请总结当前样品页的下一步研发建议。",
@@ -1210,9 +1210,9 @@ def test_agent_summary_uses_material_stage_and_five_dimension_gap():
 
 
 def test_agent_run_generates_material_stage_gate_readiness_draft():
-    profile = client.get("/api/material-objects/FRM-LLZO-3LI-V4/profile").json()
+    profile = client.get("/research/material-objects/FRM-LLZO-3LI-V4/profile").json()
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "material-library",
             "instruction": (
@@ -1250,7 +1250,7 @@ def test_agent_run_generates_material_stage_gate_readiness_draft():
 
 def test_agent_run_generates_material_project_portfolio_decision():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "project-portfolio",
             "instruction": "请对Ta-LLZO薄片电解质执行材料项目组合研判。",
@@ -1291,7 +1291,7 @@ def test_agent_run_generates_material_project_portfolio_decision():
 
 def test_agent_run_generates_material_milestone_deviation_decision():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "milestone-gantt",
             "instruction": "请对LLZO项目的EIS性能验证执行材料里程碑偏差研判。",
@@ -1338,7 +1338,7 @@ def test_agent_run_generates_material_milestone_deviation_decision():
 
 def test_agent_run_generates_material_risk_closure_decision():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "risk-alert",
             "instruction": "请对NCM90残碱超限执行材料研发风险关闭研判。",
@@ -1398,7 +1398,7 @@ def test_agent_run_generates_material_risk_closure_decision():
 
 def test_agent_run_generates_material_project_initiation_decision():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "project-initiation",
             "instruction": "请对硫化物电解质干法成膜执行新材料立项智能研判。",
@@ -1459,7 +1459,7 @@ def test_agent_run_generates_material_project_initiation_decision():
 
 def test_agent_run_generates_material_comparison_draft():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "material-comparison",
             "instruction": "对比LLZO、LATP和PEO三种固态电解质，按电导率、空气稳定性和成本给出推荐。",
@@ -1477,11 +1477,11 @@ def test_agent_run_generates_material_comparison_draft():
 
 def test_agent_run_uses_structured_multi_object_comparison_context():
     comparison = client.post(
-        "/api/material-objects/compare",
+        "/research/material-objects/compare",
         json={"object_ids": ["SMP-LLZO-2607-017", "SMP-NCM90-2607-031"]},
     ).json()
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "material-comparison",
             "instruction": "分析当前多对象对比结果并给出验证建议。",
@@ -1506,7 +1506,7 @@ def test_agent_run_uses_structured_multi_object_comparison_context():
 
 def test_agent_run_generates_material_task_dispatch_decision():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "task-kanban",
             "instruction": "请对LLZO界面阻抗EIS复测执行材料研发任务调度研判。",
@@ -1609,7 +1609,7 @@ def test_agent_run_generates_material_budget_decision_from_forecast_gate_and_sav
         "saving_adopted": False,
     }
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "budget",
             "instruction": "请对LLZO项目执行材料研发资金智能研判。",
@@ -1630,7 +1630,7 @@ def test_agent_run_generates_material_budget_decision_from_forecast_gate_and_sav
     budget_decision["saving_adopted"] = True
     budget_decision["effective_forecast"] = 144
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "budget",
             "instruction": "请对LLZO项目执行材料研发资金智能研判。",
@@ -1643,7 +1643,7 @@ def test_agent_run_generates_material_budget_decision_from_forecast_gate_and_sav
 
 def test_agent_run_generates_material_ai_workspace_decision_with_evidence_writeback():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "ai-assistant",
             "instruction": "请对Ta-LLZO V3.2薄片执行材料研发协同研判。",
@@ -1698,7 +1698,7 @@ def test_agent_run_generates_material_ai_workspace_decision_with_evidence_writeb
 
 def test_agent_run_generates_report_draft_from_chat():
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "overview-workbench",
             "instruction": "根据当前总览工作台生成一份业务周报，包含高风险材料、AI处理和下周行动。",
@@ -1726,7 +1726,7 @@ def test_agent_run_binds_answer_and_draft_to_current_research_object():
         "module_key": "sample-tracking",
     }
     response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "material-library",
             "instruction": "总结当前研发对象并给出下一步复核建议。",
@@ -1757,7 +1757,7 @@ def test_agent_run_binds_answer_and_draft_to_current_research_object():
 
 def test_agent_draft_confirm_writes_confirmed_result_to_page_data():
     run_response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "task-kanban",
             "instruction": "根据当前项目生成下周研发排程，优先处理高风险批次。",
@@ -1766,14 +1766,14 @@ def test_agent_draft_confirm_writes_confirmed_result_to_page_data():
     )
     draft_id = run_response.json()["drafts"][0]["draft_id"]
 
-    confirm_response = client.post(f"/api/agent/drafts/{draft_id}/confirm")
+    confirm_response = client.post(f"/assistant/drafts/{draft_id}/confirm")
 
     assert confirm_response.status_code == 200
     body = confirm_response.json()
     assert body["status"] == "confirmed"
     assert body["draft"]["status"] == "confirmed"
 
-    page_response = client.get("/api/modules/task-kanban/page-data")
+    page_response = client.get("/workspace/modules/task-kanban/page-data")
     page = page_response.json()
     confirmed = page.get("agent_confirmed", [])
     assert any(item["draft_id"] == draft_id and item["type"] == "schedule" for item in confirmed)
@@ -1781,7 +1781,7 @@ def test_agent_draft_confirm_writes_confirmed_result_to_page_data():
 
 def test_agent_draft_discard_keeps_page_data_unchanged():
     run_response = client.post(
-        "/api/agent/run",
+        "/assistant/runs",
         json={
             "module_key": "overview-workbench",
             "instruction": "总结当前总览工作台的项目风险，但先不要写入。",
@@ -1790,7 +1790,7 @@ def test_agent_draft_discard_keeps_page_data_unchanged():
     )
     draft_id = run_response.json()["drafts"][0]["draft_id"]
 
-    discard_response = client.post(f"/api/agent/drafts/{draft_id}/discard")
+    discard_response = client.post(f"/assistant/drafts/{draft_id}/discard")
 
     assert discard_response.status_code == 200
     body = discard_response.json()

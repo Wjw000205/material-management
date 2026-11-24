@@ -27,7 +27,7 @@ Start-Process -FilePath $env:ComSpec `
 
 Start-Sleep -Seconds 5
 
-$backendStatus = (Invoke-WebRequest -Uri "http://127.0.0.1:8000/api/health" -UseBasicParsing).StatusCode
+$backendStatus = (Invoke-WebRequest -Uri "http://127.0.0.1:8000/system/health" -UseBasicParsing).StatusCode
 $frontendStatus = (Invoke-WebRequest -Uri "http://127.0.0.1:5173" -UseBasicParsing).StatusCode
 
 Write-Host "Backend status: $backendStatus"

@@ -11,7 +11,7 @@ const authTokenKey = 'new_material_auth_token'
 await mkdir(outputDir, { recursive: true })
 
 async function loadScreenshotPages() {
-  const response = await fetch(`${baseUrl}/api/screenshot-pages`)
+  const response = await fetch(`${baseUrl}/workspace/screenshot-pages`)
   if (!response.ok) {
     throw new Error(`Failed to load screenshot pages: ${response.status}`)
   }
@@ -19,7 +19,7 @@ async function loadScreenshotPages() {
 }
 
 async function loginForScreenshots() {
-  const response = await fetch(`${baseUrl}/api/auth/login`, {
+  const response = await fetch(`${baseUrl}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

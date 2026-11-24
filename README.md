@@ -33,7 +33,7 @@ http://127.0.0.1:5173
 后端健康检查：
 
 ```text
-http://127.0.0.1:8000/api/health
+http://127.0.0.1:8000/system/health
 ```
 
 停止系统：
@@ -41,6 +41,19 @@ http://127.0.0.1:8000/api/health
 ```powershell
 .\stop_system.ps1
 ```
+
+## 业务接口
+
+| 场景 | 接口示例 |
+| --- | --- |
+| 系统状态 | `GET /system/health` |
+| 登录与会话 | `POST /auth/login`、`GET /auth/session` |
+| 工作台导航与模块 | `GET /workspace/navigation`、`GET /workspace/modules/{module_key}/page-data` |
+| 研发材料与对象 | `GET /research/materials/search`、`POST /research/material-objects/compare` |
+| 测试数据导入 | `GET /testing/data-uploads`、`POST /testing/data-uploads` |
+| AI 助手 | `POST /assistant/runs`、`POST /assistant/tools/run` |
+
+后端启动后，可在 [接口文档](http://127.0.0.1:8000/docs) 查看完整路径和请求参数。
 
 ## AI 配置
 

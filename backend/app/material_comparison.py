@@ -17,12 +17,8 @@ EVIDENCE_LEVEL_SCORES = {"A": 100, "B": 82, "C": 64, "D": 42}
 
 
 def compare_material_objects(object_ids: list[str]) -> dict[str, Any] | None:
-    unique_ids = list(dict.fromkeys(object_ids))
-    if len(unique_ids) != len(object_ids) or not 2 <= len(unique_ids) <= 4:
-        raise ValueError("Material comparison requires 2 to 4 unique object ids")
-
     profiles = []
-    for object_id in unique_ids:
+    for object_id in object_ids:
         profile = material_object_profile(object_id)
         if profile is None:
             return None
@@ -49,7 +45,7 @@ def compare_material_objects(object_ids: list[str]) -> dict[str, Any] | None:
 
     best = ranked[0]
     return {
-        "object_ids": unique_ids,
+        "object_ids": object_ids,
         "dimensions": [
             {"key": key, "label": label, "weight": round(weight * 100)}
             for key, label, weight in DIMENSIONS
@@ -69,22 +65,22 @@ def compare_material_objects(object_ids: list[str]) -> dict[str, Any] | None:
 
 
 def _dimension_scores(profile: dict[str, Any]) -> dict[str, int]:
-    properties = profile.get("properties", [])
-    lineage = profile.get("lineage", [])
-    evidence = profile.get("evidence", [])
-    summary = profile.get("summary", {})
+    properties = profile["properties"]
+    lineage = profile["lineage"]
+    evidence = profile["evidence"]
+    summary = profile["summary"]
     evidence_scores = [
         EVIDENCE_LEVEL_SCORES.get(str(item.get("evidence_level", "D"))[:1], 42)
         for item in evidence
     ]
     evidence_maturity = round(sum(evidence_scores) / len(evidence_scores)) if evidence_scores else 28
-    risk_count = int(summary.get("risk_count", 0))
+    risk_count = summary["risk_count"]
     return {
         "property_coverage": min(100, 34 + len(properties) * 7),
-        "lineage_coverage": round(sum(1 for stage in lineage if stage.get("items")) / max(len(lineage), 1) * 100),
+        "lineage_coverage": round(sum(bool(stage["items"]) for stage in lineage) / len(lineage) * 100),
         "evidence_maturity": evidence_maturity,
         "risk_control": max(18, 100 - risk_count * 18),
-        "data_completeness": int(summary.get("completeness", 0)),
+        "data_completeness": summary["completeness"],
     }
 
 

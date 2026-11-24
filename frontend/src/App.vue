@@ -948,7 +948,6 @@ const aiDetailsOpen = ref(false)
 const agentRun = ref(null)
 const agentDrafts = ref([])
 const agentNotice = ref('')
-const registeredAiTools = ref([])
 const confirmingDraftId = ref('')
 const operationTemplates = ref({})
 const operationForms = ref({})
@@ -1625,7 +1624,7 @@ async function checkAuthSession() {
   authChecking.value = true
   try {
     setAuthToken(token)
-    const response = await axios.get('/api/auth/session')
+    const response = await axios.get('/auth/session')
     currentUser.value = response.data.user
     await loadBootstrap()
   } catch {
@@ -1641,7 +1640,7 @@ async function submitLogin() {
   loginError.value = ''
   loginLoading.value = true
   try {
-    const response = await axios.post('/api/auth/login', {
+    const response = await axios.post('/auth/login', {
       username: loginForm.value.username,
       password: loginForm.value.password,
     })
@@ -1709,12 +1708,11 @@ function applyPageData(page) {
 
 async function loadBootstrap() {
   try {
-    const response = await axios.get('/api/bootstrap')
-    modules.value = response.data.modules || []
+    const response = await axios.get('/workspace/navigation')
+    modules.value = response.data.modules
     groups.value = response.data.groups?.length ? response.data.groups : buildGroups(modules.value)
-    await loadAiTools()
     if (!modules.value.some((item) => item.key === activeKey.value)) {
-      activeKey.value = response.data.initial_key || modules.value[0]?.key || 'overview'
+      activeKey.value = response.data.initial_key
     }
     await loadPageData(activeKey.value)
     await loadOperationTemplate(activeKey.value)
@@ -1737,10 +1735,10 @@ async function loadDataUploads() {
   dataUploadLoading.value = true
   dataUploadError.value = ''
   try {
-    const response = await axios.get('/api/data-uploads', {
+    const response = await axios.get('/testing/data-uploads', {
       params: { module_key: 'data-import', limit: 30 },
     })
-    dataUploads.value = response.data.uploads || []
+    dataUploads.value = response.data.uploads
     if (!dataUploads.value.some((item) => item.upload_id === selectedDataUploadId.value)) {
       selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
     }
@@ -1752,18 +1750,17 @@ async function loadDataUploads() {
 }
 
 async function uploadMaterialDataFile(payload) {
-  if (!payload?.file || dataUploadUploading.value) return
+  if (dataUploadUploading.value) return
   dataUploadUploading.value = true
   dataUploadError.value = ''
   const body = new FormData()
   body.append('file', payload.file)
-  body.append('module_key', 'data-import')
   body.append('material_object_id', payload.materialObjectId || '')
   body.append('sample_id', payload.sampleId || '')
   body.append('instrument', payload.instrument || '')
   body.append('data_type', payload.dataType || '通用测试数据')
   try {
-    const response = await axios.post('/api/data-uploads', body)
+    const response = await axios.post('/testing/data-uploads', body)
     const upload = response.data.upload
     dataUploads.value = [upload, ...dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)]
     selectedDataUploadId.value = upload.upload_id
@@ -1776,13 +1773,12 @@ async function uploadMaterialDataFile(payload) {
 }
 
 async function downloadMaterialDataFile(upload) {
-  if (!upload?.upload_id) return
   try {
-    const response = await axios.get(`/api/data-uploads/${upload.upload_id}/download`, { responseType: 'blob' })
+    const response = await axios.get(`/testing/data-uploads/${upload.upload_id}/download`, { responseType: 'blob' })
     const url = URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url
-    link.download = upload.original_name || `${upload.upload_id}.csv`
+    link.download = upload.original_name
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -1793,29 +1789,19 @@ async function downloadMaterialDataFile(upload) {
 }
 
 async function removeMaterialDataFile(upload) {
-  if (!upload?.upload_id) return
   try {
     await ElMessageBox.confirm(`删除 ${upload.original_name} 及其持久化原文件？`, '删除上传记录', {
       confirmButtonText: '删除',
       cancelButtonText: '取消',
       type: 'warning',
     })
-    await axios.delete(`/api/data-uploads/${upload.upload_id}`)
+    await axios.delete(`/testing/data-uploads/${upload.upload_id}`)
     dataUploads.value = dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)
     selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
     ElMessage.success('上传记录及原文件已删除')
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(dataUploadErrorMessage(error, '上传记录删除失败'))
-  }
-}
-
-async function loadAiTools() {
-  try {
-    const response = await axios.get('/api/ai/tools')
-    registeredAiTools.value = response.data.tools || []
-  } catch {
-    registeredAiTools.value = []
   }
 }
 
@@ -1839,7 +1825,7 @@ function loadPageData(key, { force = false } = {}) {
 
   setPageLoading(key, true)
   clearPageLoadError(key)
-  const request = axios.get(`/api/modules/${key}/page-data`)
+  const request = axios.get(`/workspace/modules/${key}/page-data`)
     .then((response) => {
       pageCache.value = {
         ...pageCache.value,
@@ -1878,7 +1864,7 @@ async function retryActivePage() {
 
 async function loadOperationTemplate(key) {
   try {
-    const response = await axios.get(`/api/modules/${key}/operation-template`)
+    const response = await axios.get(`/workspace/modules/${key}/operation-template`)
     const template = response.data
     operationTemplates.value = {
       ...operationTemplates.value,
@@ -1978,7 +1964,7 @@ async function runMaterialSearch() {
   const requestId = ++materialSearchRequestId
   materialSearchLoading.value = true
   try {
-    const response = await axios.get('/api/material-search', {
+    const response = await axios.get('/research/materials/search', {
       params: {
         q: materialSearchQuery.value.trim(),
         scope: materialSearchScope.value,
@@ -2031,13 +2017,9 @@ function clearMaterialCompareSelection() {
 }
 
 async function runMaterialComparison() {
-  if (materialCompareSelection.value.length < 2) {
-    ElMessage.warning('请至少选择2个研发对象')
-    return
-  }
   materialCompareLoading.value = true
   try {
-    const response = await axios.post('/api/material-objects/compare', {
+    const response = await axios.post('/research/material-objects/compare', {
       object_ids: materialCompareSelection.value.map((item) => item.id),
     })
     materialComparison.value = response.data
@@ -2107,12 +2089,11 @@ function toggleResearchObjectWorkspace() {
 }
 
 async function loadResearchObjectProfile(objectId) {
-  if (!objectId) return
   const requestId = ++researchProfileRequestId
   researchProfileLoading.value = true
   researchObjectProfile.value = null
   try {
-    const response = await axios.get(`/api/material-objects/${encodeURIComponent(objectId)}/profile`)
+    const response = await axios.get(`/research/material-objects/${encodeURIComponent(objectId)}/profile`)
     if (requestId !== researchProfileRequestId) return
     researchObjectProfile.value = response.data
   } catch (error) {
@@ -2355,7 +2336,7 @@ async function aiFillOperation() {
   operationLoading.value = true
   operationNotice.value = ''
   try {
-    const response = await axios.post(`/api/modules/${activeKey.value}/operations/ai-fill`, {
+    const response = await axios.post(`/workspace/modules/${activeKey.value}/operations/ai-fill`, {
       operation_type: activeOperationKey.value,
       instruction,
       current_values: operationFormValues(),
@@ -2392,7 +2373,7 @@ async function submitOperation() {
   operationSaving.value = true
   operationNotice.value = ''
   try {
-    const response = await axios.post(`/api/modules/${activeKey.value}/operations`, {
+    const response = await axios.post(`/workspace/modules/${activeKey.value}/operations`, {
       operation_type: activeOperationKey.value,
       values,
       ai_generated: Boolean(operationAiInput.value.trim()),
@@ -2895,7 +2876,7 @@ async function sendAi(options = {}) {
       await runRegisteredAiTools(instruction)
       return
     }
-    const response = await axios.post('/api/agent/run', {
+    const response = await axios.post('/assistant/runs', {
       module_key: activeModule.value.key,
       instruction,
       context: {
@@ -2931,13 +2912,10 @@ function shouldUseRegisteredTools(instruction) {
 }
 
 async function runRegisteredAiTools(instruction) {
-  const response = await axios.post('/api/ai/tool-run', {
+  const response = await axios.post('/assistant/tools/run', {
     module_key: activeModule.value.key,
     instruction,
-    context: {
-      ...agentContext(),
-      registered_tools: registeredAiTools.value.map((tool) => tool.name),
-    },
+    context: agentContext(),
   })
   agentRun.value = response.data
   agentDrafts.value = []
@@ -2952,7 +2930,7 @@ async function runRegisteredAiTools(instruction) {
 
 async function fallbackAi(instruction, originalError) {
   try {
-    const response = await axios.post('/api/ai/chat', { message: instruction })
+    const response = await axios.post('/assistant/chat', { message: instruction })
     aiResult.value = normalizePreview({
       tool: 'remote-ai-chat',
       answer: response.data.answer,
@@ -2967,7 +2945,7 @@ async function fallbackAi(instruction, originalError) {
 async function confirmAgentDraft(draft) {
   confirmingDraftId.value = draft.draft_id
   try {
-    const response = await axios.post(`/api/agent/drafts/${draft.draft_id}/confirm`)
+    const response = await axios.post(`/assistant/drafts/${draft.draft_id}/confirm`)
     updateAgentDraft(response.data.draft)
     appendConfirmedToPageCache(response.data.draft)
     agentNotice.value = response.data.message || '草稿已确认并写入业务页面记录。'
@@ -2984,7 +2962,7 @@ async function confirmAgentDraft(draft) {
 
 async function discardAgentDraft(draft) {
   try {
-    const response = await axios.post(`/api/agent/drafts/${draft.draft_id}/discard`)
+    const response = await axios.post(`/assistant/drafts/${draft.draft_id}/discard`)
     updateAgentDraft(response.data.draft)
     agentNotice.value = response.data.message || '草稿已放弃，未写入业务页面记录。'
   } catch (error) {

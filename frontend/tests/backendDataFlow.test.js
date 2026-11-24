@@ -12,8 +12,8 @@ const screenshotScript = readFileSync(resolve(root, 'scripts/capture-screenshots
 
 describe('backend data flow', () => {
   it('loads sidebar and page render data through backend APIs', () => {
-    expect(app).toContain('/api/bootstrap')
-    expect(app).toContain('/api/modules/')
+    expect(app).toContain('/workspace/navigation')
+    expect(app).toContain('/workspace/modules/')
     expect(app).toContain('/page-data')
     expect(app).not.toContain("from './data/modules.js'")
     expect(app).not.toContain('moduleCatalog')
@@ -25,8 +25,8 @@ describe('backend data flow', () => {
 
   it('requires a material-themed login session before loading the workbench', () => {
     expect(app).toContain('login-shell')
-    expect(app).toContain('/api/auth/login')
-    expect(app).toContain('/api/auth/session')
+    expect(app).toContain('/auth/login')
+    expect(app).toContain('/auth/session')
     expect(app).toContain('AUTH_TOKEN_KEY')
     expect(app).toContain('submitLogin')
     expect(app).toContain('checkAuthSession')
@@ -42,7 +42,7 @@ describe('backend data flow', () => {
 
   it('turns the material search action into a cross-entity research index', () => {
     expect(app).toContain('@click="openMaterialSearch"')
-    expect(app).toContain('/api/material-search')
+    expect(app).toContain('/research/materials/search')
     expect(app).toContain('material-search-drawer')
     expect(app).toContain('pageResearchScope.title')
     expect(app).toContain('researchScopeForModule')
@@ -58,7 +58,7 @@ describe('backend data flow', () => {
   it('compares two to four research objects from the shared material index', () => {
     expect(app).toContain('materialCompareSelection')
     expect(app).toContain('type="checkbox"')
-    expect(app).toContain('/api/material-objects/compare')
+    expect(app).toContain('/research/material-objects/compare')
     expect(app).toContain('runMaterialComparison')
     expect(app).toContain('MaterialComparisonWorkspace')
     expect(app).toContain('material_comparison: comparison')
@@ -93,7 +93,7 @@ describe('backend data flow', () => {
   })
 
   it('loads an interactive object-level material lineage and evidence workspace', () => {
-    expect(app).toContain('/api/material-objects/')
+    expect(app).toContain('/research/material-objects/')
     expect(app).toContain('loadResearchObjectProfile')
     expect(app).toContain('ResearchObjectWorkspace')
     expect(researchObjectWorkspace).toContain('材料谱系')
@@ -180,8 +180,8 @@ describe('backend data flow', () => {
   })
 
   it('routes AI operations through confirmable backend agent drafts', () => {
-    expect(app).toContain('/api/agent/run')
-    expect(app).toContain('/api/agent/drafts/')
+    expect(app).toContain('/assistant/runs')
+    expect(app).toContain('/assistant/drafts/')
     expect(app).toContain('可执行结果')
     expect(app).toContain('确认并写入')
     expect(app).toContain('暂不采用')
@@ -287,8 +287,7 @@ describe('backend data flow', () => {
   })
 
   it('runs registered AI tools and renders returned chart specs', () => {
-    expect(app).toContain('/api/ai/tools')
-    expect(app).toContain('/api/ai/tool-run')
+    expect(app).toContain('/assistant/tools/run')
     expect(app).toContain('AiToolChart')
     expect(app).toContain('aiChartSpec')
     expect(app).toContain('shouldUseRegisteredTools')
@@ -297,7 +296,7 @@ describe('backend data flow', () => {
   })
 
   it('captures screenshot pages from backend instead of local static catalog', () => {
-    expect(screenshotScript).toContain('/api/screenshot-pages')
+    expect(screenshotScript).toContain('/workspace/screenshot-pages')
     expect(screenshotScript).not.toContain("from '../src/data/modules.js'")
     expect(screenshotScript).not.toContain('moduleCatalog')
   })
@@ -339,7 +338,7 @@ describe('backend data flow', () => {
   })
 
   it('logs into the backend before capturing protected screenshot pages', () => {
-    expect(screenshotScript).toContain('/api/auth/login')
+    expect(screenshotScript).toContain('/auth/login')
     expect(screenshotScript).toContain('new_material_auth_token')
   })
 
