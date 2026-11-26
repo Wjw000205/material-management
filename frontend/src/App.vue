@@ -13,28 +13,15 @@
         <el-icon><MaterialLattice /></el-icon>
       </div>
       <p class="eyebrow">New Material R&D Project Intelligence</p>
-      <h1>新材料研发项目管理系统</h1>
-      <p>围绕立项、材料设计、实验制备、表征测试、中试转化构建项目主线，并由AI Agent贯通研发全过程。</p>
+      <h1>新材料研发项目智能管理系统软件 V1.0</h1>
+      <p>围绕立项、材料设计、实验制备、表征测试、中试转化构建项目主线，并记录测试来源与阶段评审。</p>
       <div class="login-material-strip">
         <span>固态电解质</span>
         <span>高镍正极</span>
         <span>陶瓷复合</span>
         <span>中试放大</span>
       </div>
-      <div class="login-kpi-row">
-        <article>
-          <strong>36</strong>
-          <span>在研项目</span>
-        </article>
-        <article>
-          <strong>128</strong>
-          <span>智能任务</span>
-        </article>
-        <article>
-          <strong>9</strong>
-          <span>材料体系</span>
-        </article>
-      </div>
+
     </div>
 
     <form class="login-panel" @submit.prevent="submitLogin">
@@ -53,12 +40,18 @@
         {{ loginLoading || authChecking ? '正在校验...' : '登录系统' }}
       </button>
       <p v-if="loginError" class="login-error">{{ loginError }}</p>
-      <div class="login-demo-account">
+      <div v-if="demoMode" class="login-demo-account">
         <span>演示账号</span>
         <strong>admin / admin123</strong>
       </div>
     </form>
   </section>
+
+  <ResearchBusinessWorkspace v-else-if="!demoMode" :key="currentUser.username" :user="currentUser"
+    :uploads="dataUploads" :loading-uploads="dataUploadLoading" :uploading="dataUploadUploading"
+    :upload-error="dataUploadError" :upload-id="selectedDataUploadId"
+    @logout="logout" @refresh-uploads="loadDataUploads" @upload="uploadMaterialDataFile"
+    @select-upload="selectedDataUploadId = $event" @download="downloadMaterialDataFile" @remove="removeMaterialDataFile" />
 
   <div v-else class="app-shell linear-shell" :class="{ 'cockpit-shell': isCockpitPage }" id="screenshot-root">
     <aside class="sidebar" :class="{ collapsed }">
@@ -158,6 +151,7 @@
         :model="visualModel"
         :module="activeModule"
         :context="activeResearchContext"
+        :cache-user="currentUser.username"
         :data-uploads="dataUploads"
         :data-upload-loading="dataUploadLoading"
         :data-upload-uploading="dataUploadUploading"
@@ -607,6 +601,7 @@
           :model="visualModel"
           :module="activeModule"
           :context="activeResearchContext"
+          :cache-user="currentUser.username"
           :data-uploads="dataUploads"
           :data-upload-loading="dataUploadLoading"
           :data-upload-uploading="dataUploadUploading"
@@ -781,6 +776,7 @@
 
 <script setup>
 import axios from 'axios'
+import ResearchBusinessWorkspace from './components/ResearchBusinessWorkspace.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
@@ -924,9 +920,11 @@ const authChecking = ref(true)
 const loginLoading = ref(false)
 const loginError = ref('')
 const currentUser = ref(null)
+const demoMode = ref(false)
+let accountGeneration = 0
 const loginForm = ref({
-  username: 'admin',
-  password: 'admin123',
+  username: '',
+  password: '',
 })
 const collapsed = ref(false)
 const collapsedMenuGroups = ref(new Set())
@@ -971,7 +969,7 @@ const materialCompareSelection = ref([])
 const materialComparison = ref(null)
 const materialCompareLoading = ref(false)
 const selectedMetricRaw = ref('')
-const activeResearchContext = ref(readResearchContext())
+const activeResearchContext = ref(null)
 const researchObjectExpanded = ref(false)
 const researchObjectProfile = ref(null)
 const researchProfileLoading = ref(false)
@@ -1603,6 +1601,12 @@ onBeforeUnmount(() => {
 })
 
 async function initializeApp() {
+  try {
+    const response = await axios.get('/system/health')
+    demoMode.value = response.data.data_source === 'explicit-demo-memory'
+  } catch {
+    // 登录请求会显示认证服务的实际状态。
+  }
   await checkAuthSession()
 }
 
@@ -1626,7 +1630,8 @@ async function checkAuthSession() {
     setAuthToken(token)
     const response = await axios.get('/auth/session')
     currentUser.value = response.data.user
-    await loadBootstrap()
+    activeResearchContext.value = demoMode.value ? readResearchContext() : null
+    if (demoMode.value) await loadBootstrap()
   } catch {
     localStorage.removeItem(AUTH_TOKEN_KEY)
     setAuthToken('')
@@ -1647,8 +1652,10 @@ async function submitLogin() {
     localStorage.setItem(AUTH_TOKEN_KEY, response.data.token)
     setAuthToken(response.data.token)
     currentUser.value = response.data.user
-    await loadBootstrap()
-    ElMessage.success('登录成功，已进入新材料研发平台')
+    activeResearchContext.value = demoMode.value ? readResearchContext() : null
+    if (demoMode.value) await loadBootstrap()
+    loginForm.value.password = ''
+    ElMessage.success('登录成功')
   } catch (error) {
     localStorage.removeItem(AUTH_TOKEN_KEY)
     setAuthToken('')
@@ -1662,10 +1669,36 @@ async function submitLogin() {
   }
 }
 
-function logout() {
+async function logout() {
+  try {
+    await axios.post('/auth/logout')
+  } catch (error) {
+    if (error.response?.status !== 401) {
+      ElMessage.error('服务器暂未撤销会话，请重试退出登录。')
+      return
+    }
+  }
+  clearResearchContext()
+  accountGeneration += 1
+  materialSearchRequestId += 1
+  navigationEpoch += 1
+  window.clearTimeout(materialSearchTimer)
+  pendingPageRequests.clear()
   localStorage.removeItem(AUTH_TOKEN_KEY)
   setAuthToken('')
   currentUser.value = null
+  dataUploads.value = []
+  selectedDataUploadId.value = ''
+  dataUploadError.value = ''
+  dataUploadLoading.value = false
+  dataUploadUploading.value = false
+  operationForms.value = {}
+  activeOperation.value = {}
+  operationPanelOpen.value = {}
+  materialSearchQuery.value = ''
+  materialSearchResponse.value = { query: '', scope: 'all', total: 0, facets: [], results: [], suggestions: [] }
+  loadingPageKeys.value = new Set()
+  pageLoadErrors.value = {}
   modules.value = []
   groups.value = []
   pageCache.value = {}
@@ -1680,7 +1713,6 @@ function logout() {
   materialCompareSelection.value = []
   materialComparison.value = null
   materialCompareLoading.value = false
-  clearResearchContext()
   ElMessage.info('已退出登录')
 }
 
@@ -1728,28 +1760,32 @@ async function loadBootstrap() {
 function dataUploadErrorMessage(error, fallback) {
   const detail = error?.response?.data?.detail
   if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail)) return detail.map((item) => item.msg).join('；')
   return error?.message ? `${fallback}：${error.message}` : fallback
 }
 
 async function loadDataUploads() {
+  const owner = accountGeneration
   dataUploadLoading.value = true
   dataUploadError.value = ''
   try {
     const response = await axios.get('/testing/data-uploads', {
       params: { module_key: 'data-import', limit: 30 },
     })
+    if (owner !== accountGeneration) return
     dataUploads.value = response.data.uploads
     if (!dataUploads.value.some((item) => item.upload_id === selectedDataUploadId.value)) {
       selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
     }
   } catch (error) {
-    dataUploadError.value = dataUploadErrorMessage(error, '上传记录读取失败')
+    if (owner === accountGeneration) dataUploadError.value = dataUploadErrorMessage(error, '上传记录读取失败')
   } finally {
-    dataUploadLoading.value = false
+    if (owner === accountGeneration) dataUploadLoading.value = false
   }
 }
 
 async function uploadMaterialDataFile(payload) {
+  const owner = accountGeneration
   if (dataUploadUploading.value) return
   dataUploadUploading.value = true
   dataUploadError.value = ''
@@ -1761,14 +1797,15 @@ async function uploadMaterialDataFile(payload) {
   body.append('data_type', payload.dataType || '通用测试数据')
   try {
     const response = await axios.post('/testing/data-uploads', body)
+    if (owner !== accountGeneration) return
     const upload = response.data.upload
     dataUploads.value = [upload, ...dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)]
     selectedDataUploadId.value = upload.upload_id
     ElMessage.success(`已保存并解析 ${upload.original_name}`)
   } catch (error) {
-    dataUploadError.value = dataUploadErrorMessage(error, '文件上传失败')
+    if (owner === accountGeneration) dataUploadError.value = dataUploadErrorMessage(error, '文件上传失败')
   } finally {
-    dataUploadUploading.value = false
+    if (owner === accountGeneration) dataUploadUploading.value = false
   }
 }
 
@@ -1778,7 +1815,7 @@ async function downloadMaterialDataFile(upload) {
     const url = URL.createObjectURL(response.data)
     const link = document.createElement('a')
     link.href = url
-    link.download = upload.original_name
+    link.download = upload.original_name || response.headers['content-disposition']?.split("UTF-8''")[1] || 'download'
     document.body.appendChild(link)
     link.click()
     link.remove()
@@ -1789,13 +1826,16 @@ async function downloadMaterialDataFile(upload) {
 }
 
 async function removeMaterialDataFile(upload) {
+  const owner = accountGeneration
   try {
     await ElMessageBox.confirm(`删除 ${upload.original_name} 及其持久化原文件？`, '删除上传记录', {
       confirmButtonText: '删除',
       cancelButtonText: '取消',
       type: 'warning',
     })
+    if (owner !== accountGeneration) return
     await axios.delete(`/testing/data-uploads/${upload.upload_id}`)
+    if (owner !== accountGeneration) return
     dataUploads.value = dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)
     selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
     ElMessage.success('上传记录及原文件已删除')
@@ -2042,7 +2082,7 @@ function selectComparisonObject(entity) {
 
 function readResearchContext() {
   try {
-    const stored = JSON.parse(window.sessionStorage.getItem(RESEARCH_CONTEXT_KEY) || 'null')
+    const stored = JSON.parse(window.sessionStorage.getItem(RESEARCH_CONTEXT_KEY + ':' + currentUser.value?.username) || 'null')
     return stored?.title && stored?.entity_type ? stored : null
   } catch {
     return null
@@ -2061,10 +2101,13 @@ function setResearchContext(result) {
     description: result.description,
     metrics: result.metrics || [],
     module_key: result.module_key,
+    project_id: result.project_id,
   }
   researchObjectExpanded.value = true
   try {
-    window.sessionStorage.setItem(RESEARCH_CONTEXT_KEY, JSON.stringify(activeResearchContext.value))
+    window.sessionStorage.setItem(RESEARCH_CONTEXT_KEY + ':' + currentUser.value?.username, JSON.stringify({
+      id: result.id, entity_type: result.entity_type, title: result.title,
+    }))
   } catch {
     // The selected object remains active until the page is reloaded.
   }
@@ -2078,7 +2121,7 @@ function clearResearchContext() {
   researchObjectProfile.value = null
   researchProfileLoading.value = false
   try {
-    window.sessionStorage.removeItem(RESEARCH_CONTEXT_KEY)
+    window.sessionStorage.removeItem(RESEARCH_CONTEXT_KEY + ':' + currentUser.value?.username)
   } catch {
     // Session storage is optional.
   }

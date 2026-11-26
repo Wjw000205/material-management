@@ -135,30 +135,10 @@ def _contextual_instruction(instruction: str, context: dict[str, Any] | None) ->
 
 
 def _material_candidates(instruction: str) -> list[dict[str, Any]]:
-    custom = {
-        "LLZO": {
-            "name": "LLZO固态电解质",
-            "family": "氧化物电解质",
-            "ionic_conductivity": 0.7,
-            "air_stability": 92,
-            "cost": 78,
-        },
-        "LATP": {
-            "name": "LATP磷酸钛铝锂",
-            "family": "磷酸盐电解质",
-            "ionic_conductivity": 0.9,
-            "air_stability": 76,
-            "cost": 58,
-        },
-        "PEO": {
-            "name": "PEO聚合物电解质",
-            "family": "聚合物电解质",
-            "ionic_conductivity": 0.03,
-            "air_stability": 84,
-            "cost": 35,
-        },
-    }
-    selected = [value for key, value in custom.items() if key.lower() in instruction.lower()]
+    selected = [
+        item for item in MATERIALS
+        if any(key.casefold() in instruction.casefold() and key in item["name"] for key in ("LLZO", "LATP", "PEO"))
+    ]
     if selected:
         return selected
     if "电解质" in instruction:

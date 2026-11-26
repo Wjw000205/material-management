@@ -7168,6 +7168,7 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  cacheUser: { type: String, default: '' },
   dataUploads: {
     type: Array,
     default: () => [],
@@ -7371,6 +7372,9 @@ const selectedGanttPhase = ref('')
 const hoveredGanttPhase = ref('')
 const interactionStateReady = ref(false)
 const INTERACTION_STATE_KEY = 'new-material-interaction-state'
+const interactionCacheKey = computed(() => [
+  INTERACTION_STATE_KEY, props.cacheUser, props.context?.project_id || props.context?.id || 'demo',
+].join(':'))
 
 const specialViewModes = computed(() => interactionModesForModel(props.model, props.module))
 const compactSpecialTitle = computed(() => String(props.model.title || '').split(' · ').pop())
@@ -12094,7 +12098,7 @@ function setSpecialView(view) {
 
 function interactionStateStore() {
   try {
-    return JSON.parse(window.sessionStorage.getItem(INTERACTION_STATE_KEY) || '{}')
+    return JSON.parse(window.sessionStorage.getItem(interactionCacheKey.value) || '{}')
   } catch {
     return {}
   }
@@ -12416,7 +12420,7 @@ function persistInteractionState() {
     ganttPhase: selectedGanttPhase.value,
   }
   try {
-    window.sessionStorage.setItem(INTERACTION_STATE_KEY, JSON.stringify(store))
+    window.sessionStorage.setItem(interactionCacheKey.value, JSON.stringify(store))
   } catch {
     // The view remains usable when session storage is unavailable.
   }

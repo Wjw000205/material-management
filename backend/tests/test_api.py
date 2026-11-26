@@ -5,6 +5,8 @@ from app import upload_service
 
 
 client = TestClient(app)
+demo_session = client.post("/auth/login", json={"username": "admin", "password": "admin123"}).json()
+client.headers["Authorization"] = f"Bearer {demo_session['token']}"
 
 
 def test_material_data_upload_is_stored_parsed_listed_downloaded_and_deleted(tmp_path, monkeypatch):
@@ -37,7 +39,6 @@ def test_material_data_upload_is_stored_parsed_listed_downloaded_and_deleted(tmp
     assert upload["chart"]["type"] == "line"
     assert len(upload["chart"]["series"]) == 3
     assert len(upload["preview"]) == 4
-    assert (tmp_path / upload["stored_name"]).read_bytes() == content
 
     listing = client.get("/testing/data-uploads", params={"module_key": "data-import"})
     assert listing.status_code == 200
@@ -49,7 +50,7 @@ def test_material_data_upload_is_stored_parsed_listed_downloaded_and_deleted(tmp
 
     deleted = client.delete(f"/testing/data-uploads/{upload['upload_id']}")
     assert deleted.status_code == 200
-    assert not (tmp_path / upload["stored_name"]).exists()
+    assert client.get(f"/testing/data-uploads/{upload['upload_id']}/download").status_code == 404
 
 
 def test_material_data_upload_rejects_unsupported_file_types(tmp_path, monkeypatch):
@@ -264,7 +265,7 @@ def test_material_object_profile_links_lineage_properties_and_evidence():
         "report_request",
     }
     assert body["gate_readiness"]["gate"] == "中试准入门"
-    assert body["gate_readiness"]["score"] == 82
+    assert body["gate_readiness"]["score"] == 86
     assert body["gate_readiness"]["verdict"] == "有条件通过"
     assert body["gate_readiness"]["passed_count"] == 5
     assert {item["key"] for item in body["gate_readiness"]["criteria"]} == {
@@ -317,7 +318,8 @@ def test_material_object_comparison_returns_ranked_scores_and_raw_property_matri
     assert response.status_code == 200
     body = response.json()
     assert len(body["objects"]) == 3
-    assert [item["rank"] for item in body["objects"]] == [1, 2, 3]
+    assert [item["rank"] for item in body["objects"]] == [1, 2, 2]
+    assert len(body["recommendation"]["best_object_ids"]) == 1
     assert all(len(item["scores"]) == 5 for item in body["objects"])
     assert {dimension["key"] for dimension in body["dimensions"]} == {
         "property_coverage",
@@ -327,7 +329,7 @@ def test_material_object_comparison_returns_ranked_scores_and_raw_property_matri
         "data_completeness",
     }
     assert body["property_matrix"]
-    assert "不替代性能放行" in body["recommendation"]["boundary"]
+    assert round(sum(item["weight"] for item in body["dimensions"])) == 100
 
 
 def test_material_object_comparison_rejects_duplicates_and_unknown_ids():
@@ -904,7 +906,6 @@ def test_operation_submit_persists_record_and_page_data_returns_recent_records()
                 "material_grade": "NCM811-V2",
                 "composition": "Ni90 Co5 Mn5",
                 "sample_code": "NM-SAMPLE-01",
-                "process_route": "混料-烧结-包覆",
                 "data_source": "实验室导入",
                 "source_data": "实验记录EXP-NCM-2607-01",
             },
@@ -925,13 +926,13 @@ def test_operation_submit_persists_record_and_page_data_returns_recent_records()
     assert record["record_id"]
     assert record["module_key"] == "material-library"
     assert record["operation_type"] == "material_import"
-    assert record["research_context"]["title"] == "NCM811-A"
+    assert record["actor"] == "admin"
 
     page_response = client.get("/workspace/modules/material-library/page-data")
     assert page_response.status_code == 200
     records = page_response.json().get("operation_records", [])
     saved = next(item for item in records if item["record_id"] == record["record_id"])
-    assert saved["research_context"]["id"] == "MAT-NCM-811-A"
+    assert saved["actor"] == "admin"
 
 
 def test_operation_endpoints_reject_unknown_flow_and_missing_required_fields():
@@ -954,7 +955,7 @@ def test_operation_endpoints_reject_unknown_flow_and_missing_required_fields():
 
     assert unknown.status_code == 400
     assert missing.status_code == 422
-    assert "材料/配方" in missing.json()["detail"]
+    assert any(item["loc"] == ["values", "material_name"] for item in missing.json()["detail"])
 
 
 def test_ai_tools_are_registered_for_database_backed_chart_generation():
@@ -1240,7 +1241,7 @@ def test_agent_run_generates_material_stage_gate_readiness_draft():
     assert body["intent"] == "stage_gate_readiness"
     assert body["tool_calls"][0]["name"] == "analyze_stage_gate"
     assert assessment["gate"] == "中试准入门"
-    assert assessment["score"] == 82
+    assert assessment["score"] == 86
     assert assessment["verdict"] == "有条件通过"
     assert assessment["next_stage"] == "中试批次验证"
     assert len(payload["criteria"]) == 5

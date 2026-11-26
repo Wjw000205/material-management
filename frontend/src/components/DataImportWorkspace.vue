@@ -2,14 +2,13 @@
   <section class="material-upload-workbench">
     <header class="upload-workbench-head">
       <div>
-        <span>DATA INGESTION · MATERIAL TRACEABILITY</span>
         <strong>材料测试数据上传与可视化</strong>
         <p>原文件持久化保存，解析字段与材料对象、样品和设备记录共同入库。</p>
       </div>
       <dl>
         <div><dt>已存文件</dt><dd>{{ uploads.length }}</dd></div>
         <div><dt>解析数据</dt><dd>{{ totalRows }}</dd></div>
-        <div><dt>当前状态</dt><dd>{{ uploading ? '上传中' : '在线' }}</dd></div>
+        <div><dt>当前状态</dt><dd>{{ uploading ? '上传中' : '等待操作' }}</dd></div>
       </dl>
     </header>
 
@@ -37,7 +36,7 @@
       </button>
 
       <label><span>材料对象</span><input v-model.trim="form.materialObjectId" placeholder="如 MAT-LLZO-042" /></label>
-      <label><span>样品编号</span><input v-model.trim="form.sampleId" placeholder="如 LLZO-S017" /></label>
+      <label><span>样品编号</span><input v-model.trim="form.sampleId" placeholder="样品稳定 ID（可在导入时选择）" /></label>
       <label><span>测试设备</span><input v-model.trim="form.instrument" placeholder="如 EIS-08" /></label>
       <label>
         <span>数据类型</span>
@@ -118,17 +117,18 @@
                 <div><dt>最小值</dt><dd>{{ seriesStats.min }}</dd></div>
                 <div><dt>最大值</dt><dd>{{ seriesStats.max }}</dd></div>
                 <div><dt>平均值</dt><dd>{{ seriesStats.average }}</dd></div>
+                <div><dt>有效 / 缺失</dt><dd>{{ seriesStats.count }} / {{ seriesStats.missing }}</dd></div>
               </dl>
             </div>
+            <p v-if="activeSeries">统计范围 {{ selectedUpload.statistics_row_count || selectedUpload.row_count }} 行 · 曲线抽样 {{ selectedUpload.chart_row_count || activeSeries.values.length }} 点</p>
             <svg v-if="activeSeries" viewBox="0 0 640 270" role="img" :aria-label="`${activeSeries.label}数据曲线`">
               <g class="upload-chart-grid">
-                <line v-for="tick in chartTicks" :key="tick.label" x1="54" :y1="tick.y" x2="616" :y2="tick.y" />
-                <text v-for="tick in chartTicks" :key="`label-${tick.label}`" x="46" :y="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
+                <line v-for="tick in chartTicks" :key="tick.y" x1="54" :y1="tick.y" x2="616" :y2="tick.y" />
+                <text v-for="tick in chartTicks" :key="`label-${tick.y}`" x="46" :y="tick.y + 4" text-anchor="end">{{ formatNumber(tick.value) }}</text>
                 <line x1="54" y1="24" x2="54" y2="222" />
                 <line x1="54" y1="222" x2="616" y2="222" />
               </g>
-              <polyline class="upload-chart-area" :points="chartAreaPoints" />
-              <polyline class="upload-chart-line" :points="chartLinePoints" />
+              <polyline v-for="segment in geometry.segments" :key="segment[0].index" class="upload-chart-line" :points="segment.map((point) => `${point.x},${point.y}`).join(' ')" />
               <g
                 v-for="point in chartDots"
                 :key="point.index"
@@ -173,9 +173,11 @@
             <strong>{{ selectedUpload.row_count }}行 × {{ selectedUpload.column_count }}列 · {{ formatBytes(selectedUpload.size_bytes) }}</strong>
             <nav>
               <button type="button" @click="$emit('download', selectedUpload)"><el-icon><Download /></el-icon>下载原文件</button>
-              <button type="button" class="danger" @click="$emit('remove', selectedUpload)"><el-icon><Delete /></el-icon>删除</button>
+              <button type="button" class="danger" :disabled="Boolean(selectedUpload.import_id)" @click="$emit('remove', selectedUpload)"><el-icon><Delete /></el-icon>删除</button>
             </nav>
           </footer>
+          <DataImportMapping v-if="formal && selectedUpload.parser === 'material-delimited-v2'" :key="selectedUpload.upload_id"
+            :upload="selectedUpload" :sample-id="sampleId" @imported="emit('imported', $event)" />
         </template>
         <div v-else class="upload-visual-empty">上传材料测试数据后，可在此查看解析字段、曲线和原始数据。</div>
       </main>
@@ -186,6 +188,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { Delete, Download, Refresh, Upload, UploadFilled } from '@element-plus/icons-vue'
+import DataImportMapping from './DataImportMapping.vue'
+import { uploadGeometry } from '../services/uploadGeometry.js'
 
 const props = defineProps({
   uploads: { type: Array, default: () => [] },
@@ -193,9 +197,11 @@ const props = defineProps({
   uploading: { type: Boolean, default: false },
   error: { type: String, default: '' },
   selectedUploadId: { type: String, default: '' },
+  formal: Boolean,
+  sampleId: { type: String, default: '' },
 })
 
-const emit = defineEmits(['upload', 'refresh', 'select', 'download', 'remove'])
+const emit = defineEmits(['upload', 'refresh', 'select', 'download', 'remove', 'imported'])
 const fileInput = ref(null)
 const selectedFile = ref(null)
 const dragActive = ref(false)
@@ -213,53 +219,25 @@ const activeSeries = computed(() => {
   const series = selectedUpload.value?.chart?.series || []
   return series.find((item) => item.key === selectedSeriesKey.value) || series[0] || null
 })
-const numericValues = computed(() => (activeSeries.value?.values || []).filter((value) => Number.isFinite(Number(value))).map(Number))
 const seriesStats = computed(() => {
-  if (!numericValues.value.length) return { min: '-', max: '-', average: '-' }
-  const min = Math.min(...numericValues.value)
-  const max = Math.max(...numericValues.value)
-  const average = numericValues.value.reduce((sum, value) => sum + value, 0) / numericValues.value.length
-  return { min: formatNumber(min), max: formatNumber(max), average: formatNumber(average) }
+  const stats = selectedUpload.value?.columns?.find((column) => column.key === activeSeries.value?.key)?.statistics
+  return {
+    min: formatNumber(stats?.min), max: formatNumber(stats?.max), average: formatNumber(stats?.mean),
+    count: stats?.count ?? '—', missing: stats?.missing_count ?? '—',
+  }
 })
-const chartBounds = computed(() => {
-  const min = numericValues.value.length ? Math.min(...numericValues.value) : 0
-  const max = numericValues.value.length ? Math.max(...numericValues.value) : 1
-  const span = Math.max(max - min, Math.abs(max) * 0.08, 1)
-  return { min: min - span * 0.08, max: max + span * 0.08 }
-})
-const chartDots = computed(() => {
-  const values = activeSeries.value?.values || []
-  const labels = selectedUpload.value?.chart?.labels || []
-  const valid = values.map((value, index) => ({ value: Number(value), index, label: labels[index] || String(index + 1) })).filter((item) => Number.isFinite(item.value))
-  const width = 562
-  const height = 198
-  const span = Math.max(chartBounds.value.max - chartBounds.value.min, 1)
-  return valid.map((item, position) => ({
-    ...item,
-    x: 54 + (valid.length === 1 ? width / 2 : (position / (valid.length - 1)) * width),
-    y: 24 + ((chartBounds.value.max - item.value) / span) * height,
-  }))
-})
-const chartLinePoints = computed(() => chartDots.value.map((point) => `${point.x},${point.y}`).join(' '))
-const chartAreaPoints = computed(() => chartDots.value.length ? `54,222 ${chartLinePoints.value} ${chartDots.value.at(-1).x},222` : '')
-const chartTicks = computed(() => Array.from({ length: 5 }, (_, index) => {
-  const ratio = index / 4
-  const value = chartBounds.value.max - (chartBounds.value.max - chartBounds.value.min) * ratio
-  return { label: formatNumber(value), y: 24 + ratio * 198 }
-}))
-const chartXLabels = computed(() => {
-  if (!chartDots.value.length) return []
-  const indexes = [...new Set([0, Math.floor((chartDots.value.length - 1) / 2), chartDots.value.length - 1])]
-  return indexes.map((index) => chartDots.value[index])
-})
+const geometry = computed(() => uploadGeometry(selectedUpload.value?.chart, activeSeries.value))
+const chartDots = computed(() => geometry.value.dots)
+const chartTicks = computed(() => geometry.value.ticks)
+const chartXLabels = computed(() => geometry.value.labels)
 const displayPoint = computed(() => hoveredPoint.value || pinnedPoint.value)
 const tooltipX = computed(() => Math.max(58, Math.min(434, Number(displayPoint.value?.x || 58) - 88)))
 
 function formatNumber(value) {
-  const number = Number(value)
+  const number = value
   if (!Number.isFinite(number)) return '-'
   if (Math.abs(number) >= 1000) return number.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-  return Number(number.toFixed(3)).toString()
+  return Number(number.toPrecision(6)).toString()
 }
 
 function formatBytes(value) {

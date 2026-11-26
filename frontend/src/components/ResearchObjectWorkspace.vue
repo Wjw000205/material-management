@@ -5,13 +5,13 @@
         <span>对象级研发视图</span>
         <strong>{{ profile?.object?.title || '正在读取材料谱系' }}</strong>
         <em v-if="profile">
-          {{ profile.summary.related_count }} 个关联对象 / {{ profile.summary.evidence_count }} 条证据 /
-          五元关联 {{ profile.summary.relationship_completeness || 0 }}%
+          {{ profile.summary.related_count }} 个关联对象 / {{ profile.summary.evidence_count }} 条证据
+          <span v-if="!profile.object.project_id"> / 五元关联 {{ profile.summary.relationship_completeness || 0 }}%</span>
         </em>
       </div>
       <nav aria-label="研发对象数据视图">
         <button
-          v-for="view in views"
+          v-for="view in availableViews"
           :key="view.key"
           type="button"
           :class="{ active: activeView === view.key }"
@@ -60,7 +60,7 @@
             <p>{{ selectedLineageItem.description }}</p>
             <nav v-if="selectedLineageStage?.items?.length > 1" class="research-related-choices">
               <button
-                v-for="item in selectedLineageStage.items"
+                v-for="item in selectedLineageStage.items.slice(0, lineageLimit)"
                 :key="item.id"
                 type="button"
                 :class="{ active: selectedLineageItem.id === item.id }"
@@ -68,6 +68,7 @@
               >
                 {{ item.id }}
               </button>
+              <button v-if="selectedLineageStage.items.length > lineageLimit" type="button" @click="lineageLimit += 20">显示更多</button>
             </nav>
             <div class="research-object-detail-actions">
               <button type="button" @click="selectObject(selectedLineageItem)">设为当前对象</button>
@@ -288,8 +289,9 @@
         <strong>{{ profile.decision.headline }}</strong>
         <p>{{ profile.decision.next_action }}</p>
         <em>
-          证据 {{ profile.summary.completeness }}% / 五元关联 {{ profile.summary.relationship_completeness || 0 }}% /
-          门禁 {{ profile.summary.gate_score || 0 }}分
+          完整度 {{ profile.summary.completeness }}%
+          <span v-if="!profile.object.project_id"> / 五元关联 {{ profile.summary.relationship_completeness || 0 }}%</span>
+          / 评审 {{ profile.summary.gate_score || 0 }}分
         </em>
         <nav class="research-object-actions" aria-label="对象快捷办理">
           <button
@@ -332,9 +334,13 @@ const views = [
   { key: 'evidence', label: '证据链', icon: DocumentChecked },
 ]
 
+const availableViews = computed(() => props.profile?.object?.project_id
+  ? views.filter((view) => view.key !== 'relationships') : views)
+const lineageLimit = ref(20)
 const activeView = ref('lineage')
 const selectedLineageKey = ref('material')
 const selectedLineageItemId = ref('')
+watch(selectedLineageKey, () => { lineageLimit.value = 20 })
 const selectedPropertyKey = ref('')
 const selectedRelationshipKey = ref('composition')
 const selectedGateCriterionKey = ref('composition')

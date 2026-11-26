@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Any
 
+from .business_models import STAGE_BY_LABEL
 from .material_search import build_material_search_index
 
 
@@ -162,7 +163,10 @@ def _properties(selected: dict[str, Any], related: list[dict[str, Any]]) -> list
             if not raw or key in seen:
                 continue
             seen.add(key)
-            label, value, unit = _metric_parts(raw, str(entity.get("type_label", "材料指标")))
+            parsed = _metric_parts(raw, str(entity.get("type_label", "材料指标")))
+            if parsed is None:
+                continue
+            label, value, unit = parsed
             properties.append(
                 {
                     "key": f"metric-{len(properties) + 1}",
@@ -177,8 +181,6 @@ def _properties(selected: dict[str, Any], related: list[dict[str, Any]]) -> list
                     "status": entity.get("status"),
                 }
             )
-            if len(properties) >= 9:
-                return properties
     return properties
 
 
@@ -453,28 +455,33 @@ def _gate_readiness(
 
 
 def _gate_profile(stage: str) -> tuple[str, str, str, dict[str, int]]:
-    if any(word in stage for word in ["客户", "交付"]):
+    code = STAGE_BY_LABEL.get(stage, {
+        "配方筛选": "formula", "循环验证": "pilot", "工艺验证": "pilot",
+        "中试放大": "scaleup", "中试验证": "scaleup", "工艺放大验证": "scaleup",
+        "客户验证": "release", "客户交付": "release",
+    }.get(stage, "concept"))
+    if code == "release":
         return (
             "customer-release",
             "客户验证放行门",
             "成果归档与量产移交",
             {"composition": 90, "process": 88, "structure": 90, "performance": 92, "application": 92},
         )
-    if any(word in stage for word in ["中试", "放大", "工艺"]):
+    if code == "scaleup":
         return (
             "pilot-entry",
             "中试准入门",
             "中试批次验证",
             {"composition": 90, "process": 85, "structure": 85, "performance": 85, "application": 80},
         )
-    if any(word in stage for word in ["小试", "循环", "验证"]):
+    if code == "pilot":
         return (
             "lab-validation",
             "小试验证门",
             "工艺放大验证",
             {"composition": 85, "process": 75, "structure": 75, "performance": 78, "application": 75},
         )
-    if any(word in stage for word in ["配方", "筛选"]):
+    if code == "formula":
         return (
             "formula-freeze",
             "配方冻结门",
@@ -711,19 +718,25 @@ def _stage_status(items: list[dict[str, Any]]) -> str:
 
 
 def _is_risk_status(status: str) -> bool:
-    return any(word in status for word in ["待", "风险", "异常", "关注", "阻断", "低温"])
+    return status.strip() in {
+        "风险关注", "异常", "待复测", "需复核", "待复核", "待补证", "阻断", "预警", "关注",
+    }
 
 
-def _metric_parts(raw: str, fallback_label: str) -> tuple[str, float, str]:
+def _metric_parts(raw: str, fallback_label: str) -> tuple[str, float, str] | None:
+    if raw.startswith(("负责人", "进度", "样品", "风险", "待", "异常", "R-")) or re.search(r"\d+\s*[:：]\s*\d+", raw):
+        return None
     if "保持" in raw and "%" in raw:
         percent_matches = list(re.finditer(r"(-?\d+(?:\.\d+)?)\s*%", raw))
         if percent_matches:
             return "循环保持率", float(percent_matches[-1].group(1)), "%"
-    match = re.search(r"(-?\d+(?:\.\d+)?)", raw)
-    if not match:
-        return raw, 0, ""
+    match = re.search(
+        r"(-?\d+(?:\.\d+)?)\s*(mS/cm|W/mK|mAh/g|MPa|g/cm3|Wh/kg|℃|C|kg|nm|μm|圈|%|Ω|h|K)?$", raw,
+    )
+    if not match or (match.start() == 0 and not match.group(2)):
+        return None
     label = raw[: match.start()].strip() or _metric_label(raw, fallback_label)
-    return label, float(match.group(1)), raw[match.end() :].strip()
+    return label, float(match.group(1)), match.group(2) or ""
 
 
 def _metric_label(raw: str, fallback_label: str) -> str:

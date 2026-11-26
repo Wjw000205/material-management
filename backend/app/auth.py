@@ -1,73 +1,93 @@
 from __future__ import annotations
 
-from copy import deepcopy
-from typing import Any
+import hashlib
+import hmac
+import os
+import secrets
+import time
 
+from fastapi import Header, HTTPException
+from sqlalchemy import delete, select
 
-USERS: dict[str, dict[str, Any]] = {
-    "admin": {
-        "password": "admin123",
-        "user": {
-            "username": "admin",
-            "name": "\u6750\u6599\u7814\u53d1\u7ba1\u7406\u5458",
-            "role": "\u6750\u6599\u7814\u53d1\u7ba1\u7406\u5458",
-            "department": "\u65b0\u6750\u6599\u7814\u53d1\u4e2d\u5fc3",
-            "permissions": ["project", "material", "lab", "ai", "governance"],
-        },
-    },
-    "researcher": {
-        "password": "material123",
-        "user": {
-            "username": "researcher",
-            "name": "\u7814\u53d1\u5de5\u7a0b\u5e08",
-            "role": "\u65b0\u6750\u6599\u7814\u53d1\u5de5\u7a0b\u5e08",
-            "department": "\u65b0\u6750\u6599\u7814\u53d1\u4e2d\u5fc3",
-            "permissions": ["project", "material", "lab", "ai"],
-        },
-    },
-}
+from .repository import StorageConfigurationError, accounts, repository, sessions
 
 SESSION_TTL_SECONDS = 24 * 60 * 60
-TOKEN_PREFIX = "nm-session"
+PASSWORD_ROUNDS = 600_000
 
 
-def authenticate_user(username: str, password: str) -> dict[str, Any] | None:
-    account = USERS.get(username.strip())
-    if account is None or account["password"] != password:
-        return None
-    return build_session(username.strip())
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PASSWORD_ROUNDS)
+    return f"pbkdf2-sha256${PASSWORD_ROUNDS}${salt.hex()}${digest.hex()}"
 
 
-def session_from_authorization(authorization: str | None) -> dict[str, Any] | None:
-    if not authorization:
-        return None
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        return None
-    return session_from_token(token)
+def verify_password(password: str, encoded: str) -> bool:
+    _, rounds, salt, digest = encoded.split("$")
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds))
+    return hmac.compare_digest(actual, bytes.fromhex(digest))
 
 
-def session_from_token(token: str) -> dict[str, Any] | None:
-    parts = token.split("-", 2)
-    if len(parts) != 3 or "-".join(parts[:2]) != TOKEN_PREFIX:
-        return None
-    username = parts[2]
-    if username not in USERS:
-        return None
-    expected = token_for_username(username)
-    if token != expected:
-        return None
-    return build_session(username)
+def demo_accounts():
+    return [
+        {"username": "admin", "password_hash": hash_password("admin123"),
+         "name": "材料研发管理员", "role": "admin"},
+        {"username": "researcher", "password_hash": hash_password("material123"),
+         "name": "研发工程师", "role": "researcher"},
+    ]
 
 
-def build_session(username: str) -> dict[str, Any]:
-    user = deepcopy(USERS[username]["user"])
+def public_account(account):
+    role = account["role"]
+    permissions = ["project", "material", "lab", "ai"] if role != "viewer" else []
     return {
-        "token": token_for_username(username),
-        "user": user,
-        "expires_in": SESSION_TTL_SECONDS,
+        "username": account["username"], "name": account["name"], "role": role,
+        "department": "新材料研发中心",
+        "permissions": [*permissions, "governance"] if role == "admin" else permissions,
     }
 
 
-def token_for_username(username: str) -> str:
-    return f"{TOKEN_PREFIX}-{username}"
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def authenticate_user(username: str, password: str):
+    with repository.transaction() as conn:
+        account = conn.execute(select(accounts).where(
+            accounts.c.username == username.strip(),
+        )).mappings().first()
+        if account is None or not verify_password(password, account["password_hash"]):
+            return None
+        try:
+            ttl = int(os.getenv("NEW_MATERIAL_SESSION_TTL", str(SESSION_TTL_SECONDS)))
+            if not 1 <= ttl <= SESSION_TTL_SECONDS:
+                raise ValueError()
+        except ValueError as error:
+            raise StorageConfigurationError("Invalid session TTL") from error
+        token = secrets.token_urlsafe(32)
+        timestamp = int(time.time())
+        conn.execute(sessions.insert().values(
+            digest=_digest(token), username=account["username"], expires_at=timestamp + ttl,
+        ))
+        return {"token": token, "user": public_account(account), "expires_in": ttl}
+
+
+def require_session(authorization: str | None = Header(default=None)):
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() == "bearer" and len(token) == 43:
+        with repository.transaction() as conn:
+            row = conn.execute(select(accounts, sessions.c.expires_at).join(sessions).where(
+                sessions.c.digest == _digest(token), sessions.c.expires_at > int(time.time()),
+            )).mappings().first()
+        if row:
+            return {"user": public_account(row), "digest": _digest(token),
+                    "expires_in": row["expires_at"] - int(time.time())}
+    raise HTTPException(status_code=401, detail="会话无效或已过期", headers={"WWW-Authenticate": "Bearer"})
+
+
+def revoke_session(session):
+    with repository.transaction() as conn:
+        conn.execute(delete(sessions).where(sessions.c.digest == session["digest"]))
+
+
+def session_user(session):
+    return session["user"]

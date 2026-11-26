@@ -6,3 +6,10 @@
 - `新材料研发项目管理系统软件著作权申请说明书-AI协同更新版.pdf`
 
 文档内容覆盖项目管理、材料数据、实验测试、AI协同、数据上传持久化与可视化等功能。生成与更新逻辑位于 `scripts/generate_soft_copyright_doc.py`。
+
+## 当前实现文档
+
+新材料研发项目智能管理系统软件 V1.0 的当前页面、接口、数据模型和部署条件以仓库运行说明与研发业务验收说明为准。新版说明书由 `scripts/generate_soft_copyright_doc.py` 生成到 `artifacts/docs`。申报登记事实以原件为准。
+
+- [运行说明](../../README.md)
+- [研发业务整改与验收](../research-workflow.md)

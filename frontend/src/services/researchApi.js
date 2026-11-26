@@ -1,0 +1,33 @@
+import axios from 'axios'
+
+export const researchApi = {
+  objects: async (params) => (await axios.get('/research/objects', { params })).data,
+  object: async (id) => (await axios.get('/research/objects/' + encodeURIComponent(id))).data,
+  create: async (data) => (await axios.post('/research/objects', data)).data,
+  update: async (resource, id, data) => (await axios.patch('/research/' + resource + '/' + encodeURIComponent(id), data)).data,
+  statistics: async (params) => (await axios.get('/research/statistics', { params })).data,
+  search: async (params) => (await axios.get('/research/materials/search', { params })).data,
+  profile: async (id) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/profile')).data,
+  suggestions: async (id) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/suggested-evidence')).data,
+  compare: async (object_ids) => (await axios.post('/research/material-objects/compare', { object_ids })).data,
+  history: async (params) => (await axios.get('/research/history', { params })).data,
+  import: async (id, action, data) => (await axios.post('/testing/data-uploads/' + encodeURIComponent(id) + '/' + action, data)).data,
+  agent: async (data) => (await axios.post('/assistant/runs', data)).data,
+  drafts: async (params) => (await axios.get('/assistant/drafts', { params })).data,
+  work: async (path, data) => (await axios.post('/research/' + path, data)).data,
+  member: async (id, data) => (await axios.put('/research/projects/' + encodeURIComponent(id) + '/members', data)).data,
+  formula: async (id) => (await axios.get('/research/formulas/' + encodeURIComponent(id) + '/versions')).data,
+  attachment: async (targetId, file) => {
+    const body = new FormData()
+    body.append('object_id', targetId)
+    body.append('file', file)
+    return (await axios.post('/testing/attachments', body)).data
+  },
+  transition: async (id, action) => (await axios.post('/assistant/drafts/' + encodeURIComponent(id) + '/' + action)).data,
+}
+
+export function requestError(error) {
+  const detail = error?.response?.data?.detail
+  if (Array.isArray(detail)) return detail.map((item) => (item.loc || []).join('.') + ' ' + item.msg).join('；')
+  return typeof detail === 'string' ? detail : detail?.message || error.message
+}

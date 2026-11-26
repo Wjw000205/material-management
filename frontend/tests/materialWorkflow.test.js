@@ -6,7 +6,7 @@ const rail = readFileSync(new URL('../src/components/MaterialLifecycleRail.vue',
 
 describe('material project intelligence shell', () => {
   it('uses the complete product name and replaces generic page numbering with R&D phase context', () => {
-    expect(app).toContain('新材料研发项目管理系统')
+    expect(app).toContain('新材料研发项目智能管理系统软件 V1.0')
     expect(app).toContain('pageWorkflow.activeStage.phase')
     expect(app).not.toContain('第 {{ activeModule.index }} 页')
   })

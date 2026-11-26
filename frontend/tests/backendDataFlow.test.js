@@ -30,7 +30,7 @@ describe('backend data flow', () => {
     expect(app).toContain('AUTH_TOKEN_KEY')
     expect(app).toContain('submitLogin')
     expect(app).toContain('checkAuthSession')
-    expect(app).toContain('新材料研发项目管理系统')
+    expect(app).toContain('新材料研发项目智能管理系统软件 V1.0')
     expect(app).toContain('进入项目研发驾驶舱')
   })
 

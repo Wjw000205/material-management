@@ -6,7 +6,7 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '^/(system|auth|workspace|testing|research|assistant)/': 'http://127.0.0.1:8000',
+      '^/(system|auth|workspace|testing|research|assistant)/': process.env.MATERIAL_BACKEND_URL || 'http://127.0.0.1:8000',
     },
   },
 })

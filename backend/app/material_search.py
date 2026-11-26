@@ -387,7 +387,7 @@ def _material_metrics(material: dict[str, Any]) -> list[str]:
             continue
         label, unit = PROPERTY_LABELS[key]
         metrics.append(f"{label}{value}{unit}")
-    return metrics[:3]
+    return metrics
 
 
 def _material_entities() -> list[dict[str, Any]]:
@@ -512,12 +512,12 @@ def _match_entity(entity: dict[str, Any], query: str) -> tuple[int, list[str]] |
     return score, matched_fields
 
 
-def search_material_entities(query: str = "", scope: str = "all", limit: int = 24) -> dict[str, Any]:
+def search_material_entities(query="", scope="all", limit=24, *, entities=None, demo=True):
     if scope != "all" and scope not in TYPE_LABELS:
         raise ValueError(f"Unsupported material search scope: {scope}")
 
     matched: list[dict[str, Any]] = []
-    for entity in build_material_search_index():
+    for entity in (build_material_search_index() if entities is None else entities):
         match = _match_entity(entity, query)
         if match is None:
             continue
@@ -540,7 +540,7 @@ def search_material_entities(query: str = "", scope: str = "all", limit: int = 2
         ],
     ]
 
-    suggestions = SCOPE_SUGGESTIONS.get(scope, SCOPE_SUGGESTIONS["all"])
+    suggestions = SCOPE_SUGGESTIONS.get(scope, SCOPE_SUGGESTIONS["all"]) if demo else []
     if query and results:
         suggestions = list(dict.fromkeys([results[0]["family"], results[0]["title"], *suggestions]))[:5]
 

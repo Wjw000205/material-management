@@ -45,10 +45,10 @@
           <span>{{ item.rank.toString().padStart(2, '0') }}</span>
           <div>
             <strong>{{ item.object.title }}</strong>
-            <em>{{ item.object.id }} · {{ item.object.stage }}</em>
+            <em>{{ item.object.id }} · {{ item.object.stage }} · 覆盖 {{ item.coverage }}%</em>
           </div>
-          <i><b :style="{ width: `${item.scores[selectedDimensionKey]}%` }"></b></i>
-          <strong>{{ item.scores[selectedDimensionKey] }}</strong>
+          <i><b :style="{ width: `${item.scores[selectedDimensionKey] ?? 0}%` }"></b></i>
+          <strong>{{ item.scores[selectedDimensionKey] ?? '待评估' }}</strong>
           <button type="button" @click="emit('select-object', item.object)">设为当前对象</button>
         </article>
       </div>

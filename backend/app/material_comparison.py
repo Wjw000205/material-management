@@ -1,117 +1,92 @@
 from __future__ import annotations
 
-from typing import Any
-
 from .material_profile import material_object_profile
 
-
 DIMENSIONS = [
-    ("property_coverage", "性能证据", 0.25),
+    ("property_coverage", "性能覆盖", 0.25),
     ("lineage_coverage", "谱系完整", 0.20),
-    ("evidence_maturity", "证据成熟", 0.20),
-    ("risk_control", "风险可控", 0.20),
-    ("data_completeness", "数据完整", 0.15),
+    ("evidence_maturity", "有效证据", 0.20),
+    ("risk_control", "风险处理", 0.20),
+    ("data_completeness", "字段完整", 0.15),
 ]
-
 EVIDENCE_LEVEL_SCORES = {"A": 100, "B": 82, "C": 64, "D": 42}
 
 
-def compare_material_objects(object_ids: list[str]) -> dict[str, Any] | None:
-    profiles = []
-    for object_id in object_ids:
-        profile = material_object_profile(object_id)
-        if profile is None:
+def compare_material_objects(object_ids, *, profiles=None):
+    from .object_views import metric_matrix
+
+    if profiles is None:
+        profiles = [material_object_profile(object_id) for object_id in object_ids]
+        if any(profile is None for profile in profiles):
             return None
-        profiles.append(profile)
 
-    compared = []
-    for profile in profiles:
-        scores = _dimension_scores(profile)
-        total = round(sum(scores[key] * weight for key, _, weight in DIMENSIONS), 1)
-        compared.append(
-            {
-                "object": profile["object"],
-                "summary": profile["summary"],
-                "scores": scores,
-                "total_score": total,
-            }
-        )
+    properties = [{(metric["label"], metric.get("unit"), metric.get("condition", ""))
+                   for metric in profile["properties"] if metric.get("status") != "待补原始文件"}
+                  for profile in profiles]
+    metrics = set().union(*properties)
+    objects = []
+    for profile, present in zip(profiles, properties):
+        summary = profile["summary"]
+        evidence = profile["evidence"]
+        evidence_total = sum(EVIDENCE_LEVEL_SCORES.get(item.get("evidence_level", "D")[:1], 42)
+                             for item in evidence)
+        scores = {
+            "property_coverage": round(100 * len(present) / len(metrics)) if metrics else None,
+            "lineage_coverage": round(100 * sum(bool(stage["items"]) for stage in profile["lineage"])
+                                      / len(profile["lineage"])),
+            "evidence_maturity": round(evidence_total / len(evidence)) if evidence else None,
+            "risk_control": None if summary.get("risk_status") == "待评估" else
+                            (0 if summary["risk_count"] else 100),
+            "data_completeness": summary["completeness"],
+        }
+        objects.append({"object": profile["object"], "summary": summary, "scores": scores})
+    shared = [(key, label, weight) for key, label, weight in DIMENSIONS
+              if all(item["scores"][key] is not None for item in objects)]
+    total_weight = sum(weight for _, _, weight in shared)
+    for item in objects:
+        scores = item["scores"]
+        item["coverage"] = round(100 * sum(weight for key, _, weight in DIMENSIONS if scores[key] is not None))
+        item["total_score"] = round(sum(scores[key] * weight for key, _, weight in shared) / total_weight, 1)
+        for field, chooser in (("strength", max), ("gap", min)):
+            key, label, _ = chooser(shared, key=lambda dimension: scores[dimension[0]])
+            item[field] = {"key": key, "label": label, "score": scores[key]}
 
-    ranked = sorted(compared, key=lambda item: (-item["total_score"], item["object"]["title"]))
-    for rank, item in enumerate(ranked, start=1):
-        item["rank"] = rank
-        item["strength"] = _dimension_extreme(item["scores"], highest=True)
-        item["gap"] = _dimension_extreme(item["scores"], highest=False)
-
-    best = ranked[0]
+    ranked = sorted(objects, key=lambda item: (-item["total_score"], item["object"]["title"]))
+    for index, item in enumerate(ranked):
+        item["rank"] = ranked[index - 1]["rank"] if index and (
+            item["total_score"] == ranked[index - 1]["total_score"]
+        ) else index + 1
+    winners = [item for item in ranked if item["rank"] == 1]
+    best = winners[0]
+    tied = len(winners) > 1
+    if "valid_evidence_count" in profiles[0]["summary"]:
+        matrix = metric_matrix(profiles)
+    else:
+        matrix = _demo_matrix(profiles)
     return {
         "object_ids": object_ids,
         "dimensions": [
-            {"key": key, "label": label, "weight": round(weight * 100)}
-            for key, label, weight in DIMENSIONS
+            {"key": key, "label": label, "weight": round(100 * weight / total_weight, 1) if (
+                key in {dimension[0] for dimension in shared}
+            ) else 0} for key, label, weight in DIMENSIONS
         ],
-        "objects": ranked,
-        "property_matrix": _property_matrix(profiles),
+        "objects": ranked, "property_matrix": matrix,
         "recommendation": {
-            "best_object_id": best["object"]["id"],
-            "headline": f"{best['object']['title']}的研发证据成熟度相对领先",
-            "reason": (
-                f"综合得分{best['total_score']}，优势集中在{best['strength']['label']}；"
-                f"仍需重点补齐{best['gap']['label']}。"
+            "best_object_id": None if tied else best["object"]["id"],
+            "best_object_ids": [item["object"]["id"] for item in winners],
+            "headline": "、".join(item["object"]["title"] for item in winners) + (
+                "并列第一" if tied else "的研发证据成熟度相对领先"
             ),
-            "boundary": "该推荐仅比较研发证据、谱系和风险成熟度，不替代性能放行与专家评审。",
+            "reason": f"综合得分 {best['total_score']}。参与评分的共同维度共 {len(shared)} 项。",
+            "boundary": "评分采用各候选均有观测值的维度，缺失维度显示待评估。",
         },
     }
 
 
-def _dimension_scores(profile: dict[str, Any]) -> dict[str, int]:
-    properties = profile["properties"]
-    lineage = profile["lineage"]
-    evidence = profile["evidence"]
-    summary = profile["summary"]
-    evidence_scores = [
-        EVIDENCE_LEVEL_SCORES.get(str(item.get("evidence_level", "D"))[:1], 42)
-        for item in evidence
-    ]
-    evidence_maturity = round(sum(evidence_scores) / len(evidence_scores)) if evidence_scores else 28
-    risk_count = summary["risk_count"]
-    return {
-        "property_coverage": min(100, 34 + len(properties) * 7),
-        "lineage_coverage": round(sum(bool(stage["items"]) for stage in lineage) / len(lineage) * 100),
-        "evidence_maturity": evidence_maturity,
-        "risk_control": max(18, 100 - risk_count * 18),
-        "data_completeness": summary["completeness"],
-    }
-
-
-def _property_matrix(profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    labels: list[str] = []
-    property_maps: dict[str, dict[str, str]] = {}
-    for profile in profiles:
-        object_id = profile["object"]["id"]
-        property_map: dict[str, str] = {}
-        for metric in profile.get("properties", []):
-            label = str(metric.get("label") or "材料指标")
-            if label not in labels:
-                labels.append(label)
-            property_map.setdefault(label, str(metric.get("raw") or "—"))
-        property_maps[object_id] = property_map
-
-    rows = []
-    for label in labels[:10]:
-        rows.append(
-            {
-                "label": label,
-                "values": {
-                    profile["object"]["id"]: property_maps[profile["object"]["id"]].get(label, "—")
-                    for profile in profiles
-                },
-            }
-        )
-    return rows
-
-
-def _dimension_extreme(scores: dict[str, int], *, highest: bool) -> dict[str, Any]:
-    key = max(scores, key=scores.get) if highest else min(scores, key=scores.get)
-    label = next(label for dimension_key, label, _ in DIMENSIONS if dimension_key == key)
-    return {"key": key, "label": label, "score": scores[key]}
+def _demo_matrix(profiles):
+    labels = dict.fromkeys(metric["label"] for profile in profiles for metric in profile["properties"])
+    return [{"label": label, "values": {
+        profile["object"]["id"]: next((
+            metric["raw"] for metric in profile["properties"] if metric["label"] == label
+        ), "—") for profile in profiles
+    }} for label in labels]

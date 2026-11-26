@@ -40,7 +40,7 @@ describe('material test data upload workflow', () => {
 
   it('keeps upload controls explicit and file types constrained', () => {
     expect(uploadSource).toContain('accept=".csv,.tsv,.txt')
-    expect(uploadSource).toContain("defineEmits(['upload', 'refresh', 'select', 'download', 'remove'])")
+    expect(uploadSource).toContain("defineEmits(['upload', 'refresh', 'select', 'download', 'remove', 'imported'])")
     expect(uploadSource).toContain("$emit('download', selectedUpload)")
     expect(uploadSource).toContain("$emit('remove', selectedUpload)")
   })

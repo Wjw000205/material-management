@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from statistics import mean
+import math
 from typing import Any
 
 from .catalog import MATERIALS
@@ -78,31 +78,48 @@ def autofill_project(prompt: str) -> dict[str, Any]:
 
 def compare_materials(candidates: list[dict[str, Any]], criteria: dict[str, float] | None = None) -> dict[str, Any]:
     criteria = criteria or {"energy_density": 0.25, "cycle_life": 0.3, "cost": 0.25, "carbon": 0.2}
-    available = [key for key in criteria if any(key in candidate for candidate in candidates)]
+    if not candidates or any(weight <= 0 or not math.isfinite(weight) for weight in criteria.values()):
+        raise ValueError("比较需要候选对象和有效的正权重")
+
+    def observed(candidate, key):
+        value = candidate.get(key)
+        return value if type(value) in {int, float} and math.isfinite(value) else None
+
+    available = [key for key in criteria if any(observed(candidate, key) is not None for candidate in candidates)]
     bounds = {}
     for key in available:
-        values = [float(candidate[key]) for candidate in candidates if key in candidate]
+        values = [observed(candidate, key) for candidate in candidates if observed(candidate, key) is not None]
         bounds[key] = (min(values), max(values))
-
+    total_weight = sum(criteria[key] for key in available)
     matrix = []
     for candidate in candidates:
+        observed_keys = [key for key in available if observed(candidate, key) is not None]
+        observed_weight = sum(criteria[key] for key in observed_keys)
         score_parts = {}
-        for key in available:
-            raw = float(candidate.get(key, mean(bounds[key])))
+        for key in observed_keys:
+            raw = observed(candidate, key)
             low, high = bounds[key]
-            normalized = 1.0 if high == low else (raw - low) / (high - low)
+            scale = max(abs(high), abs(low), 1)
+            ratio = 0.5 if low == high else (raw / scale - low / scale) / (high / scale - low / scale)
             if key in {"cost", "carbon"}:
-                normalized = 1 - normalized
-            score_parts[key] = round(normalized * criteria[key] * 100, 2)
-        score = round(sum(score_parts.values()), 2)
-        matrix.append({**candidate, "score": score, "score_parts": score_parts})
-    ranked = sorted(matrix, key=lambda item: item["score"], reverse=True)
-    return {
-        "criteria": available,
-        "matrix": ranked,
-        "best": ranked[0],
-        "recommendation": f"推荐优先推进 {ranked[0]['name']}，并对低分维度安排补充实验。",
-    }
+                ratio = 1 - ratio
+            score_parts[key] = round(ratio * criteria[key] / observed_weight * 100, 2)
+        coverage = round(100 * observed_weight / total_weight, 2) if total_weight else 0
+        matrix.append({
+            **candidate, "score": round(sum(score_parts.values()), 2) if score_parts else None,
+            "score_parts": score_parts, "coverage": coverage, "eligible": bool(available) and observed_keys == available,
+            "risk_status": candidate.get("risk_status") or "待评估",
+        })
+    ranked = sorted(matrix, key=lambda item: (not item["eligible"], -(item["score"] or 0)))
+    winners = [item for item in ranked if item["eligible"] and item["score"] == ranked[0]["score"]]
+    best = winners[0] if len(winners) == 1 else None
+    recommendation = (
+        f"推荐优先推进 {best['name']}" if best else
+        "并列第一：" + "、".join(item["name"] for item in winners) if winners else
+        "暂无覆盖全部有效维度的候选"
+    )
+    return {"criteria": available, "matrix": ranked, "best": best, "recommendation": recommendation,
+            "tied": [item["name"] for item in winners] if len(winners) > 1 else []}
 
 
 def optimize_formula(prompt: str) -> dict[str, Any]:
