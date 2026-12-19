@@ -223,6 +223,25 @@ def build_report(conn, user, command, *, recipients=None):
     }, module_key="reports")
 
 
+def _resource_intervals(resources):
+    by_resource = {}
+    for entry in resources:
+        for window in entry.windows:
+            if window.start >= window.end:
+                raise HTTPException(422, f"资源时间窗口无效：{entry.resource}")
+            by_resource.setdefault(entry.resource, []).append((window.start, window.end))
+    for key, windows in by_resource.items():
+        # A shift boundary inside continuous availability is not a scheduling gap.
+        merged = []
+        for start, end in sorted(windows):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        by_resource[key] = merged
+    return by_resource
+
+
 def schedule(conn, user, command):
     # Serialize reservation writers across projects. Conflict queries do not expose other projects' records.
     conn.execute(select(migrations.c.version).where(migrations.c.version == 1).with_for_update()).scalar_one()
@@ -239,16 +258,8 @@ def schedule(conn, user, command):
         if row["data"]["status"] in {"completed", "cancelled"}:
             raise conflict("已结束任务不能排程")
 
-    def intervals(items):
-        by_resource = {}
-        for entry in items:
-            for window in entry.windows:
-                if window.start >= window.end:
-                    raise HTTPException(422, f"资源时间窗口无效：{entry.resource}")
-                by_resource.setdefault(entry.resource, []).append((window.start, window.end))
-        return by_resource
-
-    availability, occupied = intervals(command.availability), intervals(command.occupied)
+    availability = _resource_intervals(command.availability)
+    occupied = _resource_intervals(command.occupied)
     other_tasks = conn.execute(select(objects.c.id, objects.c.data).where(objects.c.kind == "task")).mappings()
     for item in other_tasks:
         slot = item["data"].get("schedule")
@@ -288,6 +299,6 @@ def schedule(conn, user, command):
         row, entry = task_rows[task_id], entries[task_id]
         slot = {"start": start.astimezone(timezone.utc).isoformat(), "end": end.astimezone(timezone.utc).isoformat(),
                 "equipment": entry.equipment, "dependencies": entry.dependencies,
-                "duration_minutes": entry.duration_minutes, "rule_version": "availability-v1"}
+                "duration_minutes": entry.duration_minutes, "rule_version": "availability-v2"}
         result.append(_change_object(conn, user, row, {**row["data"], "schedule": slot}, "task_schedule"))
     return result
