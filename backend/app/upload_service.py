@@ -150,9 +150,10 @@ def prepare_material_upload(filename, content_type, content, metadata):
     for index, column in enumerate(columns):
         raw = [row[index].strip() for _, row in rows]
         values = [parsed for value in raw if (parsed := number(value)) is not None]
-        non_empty = sum(bool(value) for value in raw)
-        column["type"] = "number" if non_empty and len(values) / non_empty >= 0.65 else "text"
-        column["non_empty"] = non_empty
+        # Explicit missing markers count as occupied cells, but not as text observations.
+        observed = sum(value.casefold() not in MISSING_NUMBERS for value in raw)
+        column["type"] = "number" if observed and len(values) / observed >= 0.65 else "text"
+        column["non_empty"] = sum(bool(value) for value in raw)
         if column["type"] == "number":
             column["statistics"] = _stats(values, len(rows))
             numeric.append(index)
@@ -165,12 +166,16 @@ def prepare_material_upload(filename, content_type, content, metadata):
         indices.append(len(rows) - 1)
     sampled = [rows[index] for index in indices]
 
+    numeric_x = 0 in numeric and 0 not in series
+    # A missing coordinate between sampled points breaks every numerical trace.
+    intervals = [range(start + 1, end) for start, end in zip(indices, indices[1:])]
+    x_gaps = [numeric_x and any(number(rows[i][1][0]) is None for i in interval)
+              for interval in intervals]
     chart_series = []
     for column_index in series:
         breaks = [False]
-        for start, end in zip(indices, indices[1:]):
-            breaks.append(any(number(rows[index][1][column_index]) is None
-                              for index in range(start + 1, end)))
+        for interval, x_gap in zip(intervals, x_gaps):
+            breaks.append(x_gap or any(number(rows[i][1][column_index]) is None for i in interval))
         chart_series.append({
             "key": columns[column_index]["key"], "label": columns[column_index]["label"],
             "values": [number(row[column_index]) for _, row in sampled],
@@ -192,7 +197,7 @@ def prepare_material_upload(filename, content_type, content, metadata):
                     for _, row in rows[:PREVIEW_ROWS]],
         "chart": {
             "type": "line" if series else "empty", "x_key": x["key"], "x_label": x["label"],
-            "x_type": "number" if 0 in numeric and 0 not in series else "category",
+            "x_type": "number" if numeric_x else "category",
             "labels": [row[0][:80] or str(line) for line, row in sampled],
             "x_values": [number(row[0]) for _, row in sampled],
             "series": chart_series,
