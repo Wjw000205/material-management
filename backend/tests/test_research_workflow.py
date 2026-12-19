@@ -495,3 +495,44 @@ def test_assistant_provider_typed_result(api, monkeypatch):
     assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     failure = api.post("/assistant/runs", json=body, headers=admin).json()
     assert failure["mode"] == "deterministic" and failure["error"] == "ValidationError"
+
+
+def test_release_uses_only_the_reviewed_samples_evidence(api):
+    admin = login(api, "root-test")
+    project, _, _, _, samples = lineage(api, admin)
+    first, second = samples
+    receipts = []
+    for sample in samples:
+        upload = upload_csv(api, admin, sample, b"x,y,ref\n1,10,1\n2,20,2\n3,30,3")
+        url = f"/testing/data-uploads/{upload['upload_id']}/imports"
+        receipt = api.post(url, headers=admin, json=mapping(sample))
+        assert receipt.status_code == 200, receipt.text
+        receipts.append(receipt.json())
+        assert api.post(url, headers=admin, json=mapping(sample)).json() == receipt.json()
+        changed = mapping(sample)
+        changed["metrics"][0]["condition"] = "40°C"
+        assert api.post(url, headers=admin, json=changed).status_code == 409
+    assert receipts[0]["source_sha256"] == receipts[1]["source_sha256"]
+    assert receipts[0]["test_id"] != receipts[1]["test_id"]
+
+    review = create(api, admin, "review", "样品小试评审", parent_id=first, stage="pilot")
+    url = f"/research/reviews/{review}"
+    decision = {"version": 1, "decision": "approved", "rationale": "核对本样品测试记录"}
+    blocked = api.patch(url, headers=admin, json=decision)
+    assert blocked.status_code == 409 and "尚未登记风险评估" in blocked.json()["detail"]
+    create(api, admin, "risk_assessment", "小试风险复核", parent_id=first, description="模拟评估记录")
+    approved = api.patch(url, headers=admin, json=decision)
+    assert approved.status_code == 200 and approved.json()["data"]["approval"] == "approved"
+
+    release = {"kind": "quality_release", "name": "样品放行", "review_id": review,
+               "parent_id": first, "description": "按样品评审放行"}
+    result = api.post("/research/objects", headers=admin, json=release)
+    assert result.status_code == 201, result.text
+    data = result.json()["data"]
+    assert data["status"] == "released" and data["review_id"] == review
+    assert data["evidence_ids"] == [receipts[0]["test_id"]]
+    other = api.post("/research/objects", headers=admin, json={**release, "parent_id": second})
+    assert other.status_code == 409 and "当前对象" in other.json()["detail"]
+    advance = api.post(f"/research/projects/{project}/advance", headers=admin,
+                       json={"version": 1, "review_id": review})
+    assert advance.status_code == 409 and "项目阶段流转需要" in advance.json()["detail"]
