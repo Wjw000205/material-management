@@ -349,6 +349,54 @@ def test_constraints_and_scalar_validation(api):
         assert any(item["loc"] == ["values", "project_name"] for item in response.json()["detail"])
 
 
+def test_schedule_uses_continuous_availability_across_resource_entries(api):
+    admin = login(api, "root-test")
+    pid = create(api, admin, "project", "连续排程", family="氧化物")
+    task = create(api, admin, "task", "阻抗测试", parent_id=pid, assignee="root-test")
+
+    def window(start, end):
+        return {"start": f"2026-11-26T{start}:00+08:00", "end": f"2026-11-26T{end}:00+08:00"}
+
+    request = {
+        "project_id": pid,
+        "tasks": [{"task_id": task, "version": 1, "equipment": "EIS-3", "duration_minutes": 90}],
+        "availability": [
+            {"resource": "root-test", "windows": [window("10:00", "11:00")]},
+            {"resource": "EIS-3", "windows": [window("09:45", "11:00"), window("09:00", "10:00")]},
+            {"resource": "root-test", "windows": [window("09:00", "10:00"), window("09:05", "09:10")]},
+        ],
+        "occupied": [{"resource": "EIS-3", "windows": [window("09:00", "09:30")]}],
+    }
+    response = api.post("/research/schedules", headers=admin, json=request)
+    assert response.status_code == 201, response.text
+    slot = response.json()[0]["data"]["schedule"]
+    assert slot["rule_version"] == "availability-v2"
+    assert slot["start"] == "2026-11-26T01:30:00+00:00"
+    assert slot["end"] == "2026-11-26T03:00:00+00:00"
+
+
+def test_schedule_preserves_gaps_and_occupied_time(api):
+    admin = login(api, "root-test")
+    pid = create(api, admin, "project", "排程空档", family="氧化物")
+    task = create(api, admin, "task", "热分析", parent_id=pid, assignee="root-test")
+    first = {"start": "2026-11-26T09:00:00Z", "end": "2026-11-26T10:00:00Z"}
+    second = {"start": "2026-11-26T10:01:00Z", "end": "2026-11-26T11:00:00Z"}
+    request = {
+        "project_id": pid,
+        "tasks": [{"task_id": task, "version": 1, "equipment": "DSC", "duration_minutes": 90}],
+        "availability": [
+            {"resource": "root-test", "windows": [first, second]},
+            {"resource": "DSC", "windows": [{"start": first["start"], "end": second["end"]}]},
+        ],
+    }
+    assert api.post("/research/schedules", headers=admin, json=request).status_code == 409
+    request["occupied"] = [{"resource": "DSC", "windows": [{"start": first["end"], "end": second["start"]}]}]
+    second["start"] = first["end"]
+    assert api.post("/research/schedules", headers=admin, json=request).status_code == 409
+    second["end"] = second["start"]
+    assert api.post("/research/schedules", headers=admin, json=request).status_code == 422
+
+
 def test_additional_workflows(api, database, monkeypatch):
     import hashlib
     import io
