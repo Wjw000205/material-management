@@ -227,6 +227,23 @@ def test_scopes_auth_and_concurrent_draft(api, database, monkeypatch):
     assert api.get("/auth/session", headers=researcher).status_code == 401
 
 
+def test_statistics_requires_an_increasing_date_range(api):
+    admin = login(api, "root-test")
+    project = create(api, admin, "project", "统计范围", family="氧化物")
+    row = api.get(f"/research/objects/{project}", headers=admin).json()
+    day = row["created_at"][:10]
+
+    def statistics(**params):
+        return api.get("/research/statistics", headers=admin, params={"project_id": project, **params})
+
+    assert statistics(since=day).json()["total"] == 1
+    assert statistics(until=day).json()["total"] == 0
+    for start in ("2026-11-26", "2026-11-27"):
+        response = statistics(since=start, until="2026-11-26")
+        assert response.status_code == 422
+        assert "结束日期" in response.json()["detail"]
+
+
 def test_file_atomicity_and_bad_database(api, monkeypatch):
     admin = login(api, "root-test")
     testing = importlib.import_module("app.testing_data")

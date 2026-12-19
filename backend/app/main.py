@@ -312,6 +312,8 @@ def research_history(session: Session, project_id: str | None = None, module_key
 @private.get("/research/statistics")
 def research_statistics(session: Session, project_id: str | None = None, kind: str | None = None,
                         since: date | None = None, until: date | None = None, status: str | None = None):
+    if since and until and since >= until:
+        raise HTTPException(422, "结束日期不包含当天，须晚于创建起始日期")
     with repository.transaction() as conn:
         rows = list_objects(conn, session["user"], project_id=project_id, kind=kind)
     population = [
