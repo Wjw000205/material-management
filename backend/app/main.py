@@ -34,7 +34,7 @@ from .catalog import MATERIALS, PROJECTS
 from .material_comparison import compare_material_objects
 from .material_profile import material_object_profile
 from .material_search import search_material_entities
-from .object_views import business_profile, search_item, suggest_evidence
+from .object_views import business_profile, search_entities, suggest_evidence
 from .operations import ai_fill_operation_values, build_operation_template, operation_definition
 from .repository import StorageConfigurationError, audit, new_id, now, repository, uploads
 from .testing_data import file_row, import_file, list_uploads, original_bytes, public_upload, remove_file, store_file, test_observations
@@ -346,9 +346,7 @@ def material_search(
     limit: int = Query(default=24, ge=1, le=50), project_id: str | None = None, offset: Offset = 0,
 ):
     with repository.transaction() as conn:
-        records = list_objects(conn, session["user"], project_id=project_id)
-        projects = {item["id"]: item for item in records if item["kind"] == "project"}
-        entities = [search_item(item, projects[project_of(item)]) for item in records if item["kind"] in SCAN_KINDS]
+        entities = search_entities(conn, session["user"], project_id)
     if repository.demo and not project_id:
         from .material_search import build_material_search_index
         entities.extend(build_material_search_index())

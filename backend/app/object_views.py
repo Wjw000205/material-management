@@ -9,6 +9,12 @@ from .material_search import TYPE_LABELS, _normalize
 KINDS = {key: (label, module) for key, label, module in LINEAGE_STAGES}
 
 
+def search_entities(conn, user, project_id):
+    records = list_objects(conn, user, project_id=project_id, kinds=SCAN_KINDS)
+    projects = {item["id"]: item for item in records if item["kind"] == "project"}
+    return [search_item(item, projects[project_of(item)]) for item in records]
+
+
 def search_item(row, project):
     data = row["data"]
     _, module = KINDS[row["kind"]]
