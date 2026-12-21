@@ -42,7 +42,6 @@
       <MaterialComparisonWorkspace v-if="comparison" :comparison="comparison"
         @close="comparison = null" @select-object="openProfile($event.id)" />
       <div v-else class="rd-table">
-        <p v-if="!results.length && !materials.state.loading && !materials.state.error">暂无符合条件的研发对象。可从登记项目开始。</p>
         <table v-if="results.length">
           <thead><tr><th>对比</th><th>名称</th><th>类型</th><th>项目阶段</th><th>编号</th></tr></thead>
           <tbody><tr v-for="item in results" :key="item.id">
@@ -52,7 +51,7 @@
             <td>{{ item.type_label }}</td><td>{{ item.stage }}</td><td><code>{{ item.id }}</code></td>
           </tr></tbody>
         </table>
-        <ResearchPager :page="materials.page" :state="materials.state" :load="materials.load" />
+        <ResearchPager :list="materials" empty="暂无符合条件的研发对象。可从登记项目开始。" />
       </div>
       <ResearchObjectWorkspace v-if="profile && !comparison" :key="profile.object.id"
         :profile="profile" :loading="false" @select-object="openProfile($event.id)" @navigate="navigate"
@@ -112,8 +111,7 @@
       </div>
       <ResearchCreateForm v-if="createMode === 'workflow'" :key="flowKind" :rows="eligibleRows" :preferred="flowKind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
-      <p v-if="!flowRows.length">当前范围暂无记录。</p>
-      <article v-for="item in flowRows" :key="item.id" class="rd-panel">
+      <article v-for="item in workflow.page.rows" :key="item.id" class="rd-panel">
         <div class="rd-row">
           <strong>{{ item.name }}</strong><code>{{ item.id }}</code>
           <span>{{ item.data.status || item.data.approval || '已登记' }}</span>
@@ -122,7 +120,7 @@
         </div>
         <p v-if="item.data.description">{{ item.data.description }}</p>
         <p v-if="item.data.schedule">{{ item.data.schedule.start }} → {{ item.data.schedule.end }} · {{ item.data.schedule.equipment }}</p>
-        <ResearchWorkflowActions :item="item" :user="user" @changed="loadWorkflow(flowOffset)"
+        <ResearchWorkflowActions :item="item" :user="user" @changed="reloadWorkflow"
           @download="emit('download', $event)" />
         <p v-if="item.data.combinations">{{ item.data.combinations.length }} 个可行组合，已分配批次和样品。</p>
         <details v-if="item.data.combinations">
@@ -148,10 +146,7 @@
           <el-button @click="editing = null">取消</el-button>
         </form>
       </article>
-      <div class="rd-row" v-if="flowOffset || flowRows.length === 30">
-        <el-button :disabled="!flowOffset" @click="loadWorkflow(flowOffset - 30)">上一页</el-button>
-        <el-button :disabled="flowRows.length < 30" @click="loadWorkflow(flowOffset + 30)">下一页</el-button>
-      </div>
+      <ResearchPager :list="workflow" empty="当前范围暂无记录。" />
     </template>
 
     <template v-else-if="tab === 'assistant'">
@@ -244,7 +239,7 @@ import DataImportWorkspace from './DataImportWorkspace.vue'
 import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
 import ResearchPager from './ResearchPager.vue'
-import { usePagedList } from '../services/pagedList.js'
+import { usePagedList, withLookahead } from '../services/pagedList.js'
 import ResearchStatistics from './ResearchStatistics.vue'
 import ResearchProjectActions from './ResearchProjectActions.vue'
 import ResearchWorkflowActions from './ResearchWorkflowActions.vue'
@@ -276,8 +271,7 @@ const profile = ref(null)
 const suggestions = ref(null)
 const comparison = ref(null)
 const selection = ref([])
-const flowRows = ref([])
-const flowOffset = ref(0)
+const workflow = usePagedList(withLookahead(researchApi.objects))
 const auditRows = ref([])
 const draftRows = ref([])
 const draftOffset = ref(0)
@@ -434,12 +428,16 @@ function navigate(module) {
   }
 }
 
-async function loadWorkflow(position = 0) {
-  if (typeof position !== 'number') position = 0
-  await safely(async () => {
-    flowRows.value = await researchApi.objects({ ...params.value, kind: flowKind.value, limit: 30, offset: position })
-    flowOffset.value = position
-  })
+function loadWorkflow() {
+  editing.value = null
+  createMode.value = ''
+  return workflow.search({ ...params.value, kind: flowKind.value })
+}
+
+function reloadWorkflow() {
+  editing.value = null
+  statisticsRevision.value += 1
+  return workflow.load(workflow.page.offset)
 }
 
 function openEditor(item) {
@@ -464,8 +462,7 @@ async function applyEdit() {
     await researchApi.update(item.kind === 'review' ? 'reviews' : item.kind === 'deviation' ? 'risks' : item.kind + 's', item.id, patch)
     editing.value = null
     notice.value = '办理结果已保存'
-    await loadWorkflow(flowOffset.value)
-    statisticsRevision.value += 1
+    await reloadWorkflow()
   })
   working.value = false
 }
@@ -526,6 +523,7 @@ watch(tab, (key) => {
 })
 watch(analysisScope, () => { agentAction.value = 'analyze' })
 onUnmounted(materials.reset)
+onUnmounted(workflow.reset)
 onMounted(() => {
   refresh()
   if (tab.value === 'data-import') emit('refresh-uploads')

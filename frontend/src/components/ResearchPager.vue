@@ -7,6 +7,7 @@
         第 {{ page.offset + 1 }}–{{ page.offset + page.rows.length }} 条
         <template v-if="page.total != null">，共 {{ page.total }} 条</template>
       </template>
+      <template v-else-if="!state.error">{{ empty }}</template>
     </span>
     <template v-if="page.offset || page.more">
       <el-button :disabled="state.loading || !page.offset" @click="load(page.offset - page.size)">上一页</el-button>
@@ -17,5 +18,6 @@
 </template>
 
 <script setup>
-defineProps({ page: Object, state: Object, load: Function })
+const props = defineProps({ list: { type: Object, required: true }, empty: String })
+const { page, state, load } = props.list
 </script>

@@ -1,7 +1,7 @@
 import axios from 'axios'
 
 export const researchApi = {
-  objects: async (params) => (await axios.get('/research/objects', { params })).data,
+  objects: async (params, signal) => (await axios.get('/research/objects', { params, signal })).data,
   object: async (id) => (await axios.get('/research/objects/' + encodeURIComponent(id))).data,
   create: async (data) => (await axios.post('/research/objects', data)).data,
   update: async (resource, id, data) => (await axios.patch('/research/' + resource + '/' + encodeURIComponent(id), data)).data,

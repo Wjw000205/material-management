@@ -1,6 +1,14 @@
 import { reactive, shallowReactive } from 'vue'
 import { requestError } from './researchApi.js'
 
+// Array endpoints accept up to 100 rows. Read one extra row to avoid a count query.
+export function withLookahead(fetchRows) {
+  return async ({ limit, ...params }, signal) => {
+    const rows = await fetchRows({ ...params, limit: limit + 1 }, signal)
+    return { results: rows.slice(0, limit), more: rows.length > limit }
+  }
+}
+
 // Keep page changes tied to the last submitted filters, even while editing the form.
 export function usePagedList(fetchPage, size = 30) {
   const page = shallowReactive({ rows: [], offset: 0, total: null, more: false, size })
@@ -23,7 +31,11 @@ export function usePagedList(fetchPage, size = 30) {
     try {
       const data = await fetchPage({ ...filters, limit: size, offset }, signal)
       if (signal.aborted) return
-      Object.assign(page, { rows: data.results, total: data.total, offset, more: offset + size < data.total })
+      if (offset && !data.results.length) return load(0)
+      Object.assign(page, {
+        rows: data.results, total: data.total, offset,
+        more: data.more ?? (offset + size < data.total),
+      })
     } catch (failure) {
       if (!signal.aborted) state.error = requestError(failure)
     } finally {

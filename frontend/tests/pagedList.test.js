@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { usePagedList } from '../src/services/pagedList.js'
+import { usePagedList, withLookahead } from '../src/services/pagedList.js'
 
 describe('研发对象分页', () => {
   it('使用上次提交的检索词翻页，重新搜索回到第一页', async () => {
@@ -29,5 +29,25 @@ describe('研发对象分页', () => {
     await Promise.all(requests)
     expect(list.page.rows).toEqual(['新'])
     expect(list.state).toEqual({ loading: false, error: '' })
+  })
+})
+
+describe('办理列表翻页', () => {
+  it.each([0, 29, 30, 31, 60])('共 %i 条记录时不漏行，也不多出空页', async (count) => {
+    const rows = Array.from({ length: count }, (_, i) => i)
+    const list = usePagedList(withLookahead(async ({ offset, limit }) => rows.slice(offset, offset + limit)))
+    await list.search({ kind: 'task' })
+    expect(list.page.more).toBe(count > 30)
+    const first = list.page.rows
+    if (list.page.more) await list.load(30)
+    expect(list.page.more).toBe(false)
+    expect(count > 30 ? first.concat(list.page.rows) : first).toEqual(rows)
+  })
+
+  it('当前页记录消失后重新定位到有效页', async () => {
+    const list = usePagedList(withLookahead(async ({ offset }) => offset ? [] : ['保留']))
+    await list.load(30)
+    expect(list.page.offset).toBe(0)
+    expect(list.page.rows).toEqual(['保留'])
   })
 })
