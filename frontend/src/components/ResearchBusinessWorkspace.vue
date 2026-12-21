@@ -36,6 +36,7 @@
         <el-button v-if="user.role !== 'viewer'" type="primary" @click="createMode = 'objects'">登记研发对象</el-button>
         <el-button :disabled="selection.length < 2" @click="compare">比较（{{ selection.length }}/4）</el-button>
       </div>
+      <ComparisonSelection :items="chosen" @remove="removeChoice" @clear="clearChoices" />
       <ResearchStatistics :project-id="projectId" :kind="kind" :revision="statisticsRevision" />
       <ResearchCreateForm v-if="createMode === 'objects'" :project-id="projectId" :preferred="kind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
@@ -45,7 +46,7 @@
         <table v-if="results.length">
           <thead><tr><th>对比</th><th>名称</th><th>类型</th><th>项目阶段</th><th>编号</th></tr></thead>
           <tbody><tr v-for="item in results" :key="item.id">
-            <td><input v-model="selection" :value="item.id" :disabled="selection.length >= 4 && !selection.includes(item.id)"
+            <td><input :checked="selection.includes(item.id)" @change="toggleChoice(item)" :disabled="selection.length >= 4 && !selection.includes(item.id)"
               type="checkbox" :aria-label="'对比 ' + item.title" /></td>
             <td><button class="rd-link" @click="openProfile(item.id)">{{ item.title }}</button></td>
             <td>{{ item.type_label }}</td><td>{{ item.stage }}</td><td><code>{{ item.id }}</code></td>
@@ -216,6 +217,8 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import DataImportWorkspace from './DataImportWorkspace.vue'
+import ComparisonSelection from './ComparisonSelection.vue'
+import { useComparisonSelection } from '../services/comparisonSelection.js'
 import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
 import ResearchHistory from './ResearchHistory.vue'
@@ -255,7 +258,8 @@ const statisticsRevision = ref(0)
 const profile = ref(null)
 const suggestions = ref(null)
 const comparison = ref(null)
-const selection = ref([])
+const comparisonRequest = latestRequest()
+const { items: chosen, ids: selection, remove: removeChoice, toggle: toggleChoice, clear: clearChoices } = useComparisonSelection()
 const workflow = usePagedList(withLookahead(researchApi.objects))
 const drafts = usePagedList(withLookahead(researchApi.drafts))
 const draftLabels = { pending: '待确认', confirmed: '已确认', discarded: '已放弃' }
@@ -301,6 +305,7 @@ async function safely(callback) {
 
 function search() {
   searchDirty = false
+  comparisonRequest.cancel()
   comparison.value = null
   return materials.search({ ...params.value, q: query.value, scope: kind.value })
 }
@@ -329,7 +334,7 @@ function clearProfile() {
 
 function resetProject() {
   clearProfile()
-  selection.value = []
+  clearChoices()
   comparison.value = null
   createMode.value = ''
   searchDirty = true
@@ -343,6 +348,7 @@ function changeProject() {
 }
 
 function openProfile(id) {
+  comparisonRequest.cancel()
   clearProfile()
   return safely(() => profileRequest.run(
     (signal) => researchApi.profile(id, signal),
@@ -390,7 +396,11 @@ async function linkEvidence(item) {
 }
 
 async function compare() {
-  await safely(async () => { comparison.value = await researchApi.compare(selection.value) })
+  profileRequest.cancel()
+  await safely(() => comparisonRequest.run(
+    (signal) => researchApi.compare(selection.value, signal),
+    (result) => { comparison.value = result },
+  ))
 }
 
 async function saved(item) {
@@ -499,6 +509,7 @@ watch(tab, (key, previous) => {
   error.value = ''
   createMode.value = ''
   if (previous === 'objects') {
+    comparisonRequest.cancel()
     profileRequest.cancel()
     suggestionRequest.cancel()
   }
@@ -508,12 +519,21 @@ watch(tab, (key, previous) => {
   if (key === 'assistant') loadDrafts()
   if (previous) history.replaceState({}, '', '?page=' + encodeURIComponent(key))
 }, { immediate: true })
+watch(selection, (ids) => {
+  comparisonRequest.cancel()
+  comparison.value = null
+  if (analysisScope.value === 'compare') {
+    analysis.value = null
+    if (ids.length < 2) analysisScope.value = profile.value ? 'object' : 'visible'
+  }
+})
 watch(analysisScope, () => { agentAction.value = 'analyze' })
 onUnmounted(() => {
   materials.reset()
   workflow.reset()
   drafts.reset()
   projectRequest.cancel()
+  comparisonRequest.cancel()
   profileRequest.cancel()
   suggestionRequest.cancel()
 })
