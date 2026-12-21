@@ -204,40 +204,17 @@
     <ResearchProjectActions v-else-if="tab === 'project-admin'" :user="user" :projects="projects"
       :current="profile?.object" @download="emit('download', $event)" @changed="refresh" />
 
-    <template v-else>
-      <form class="rd-row" @submit.prevent="loadHistory(0)">
-        <label>项目范围
-          <select v-model="projectId">
-            <option value="">全部可见项目</option>
-            <option v-for="item in projects" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
-        <label>操作者 <input v-model.trim="filters.actor" /></label>
-        <label>对象 ID <input v-model.trim="filters.object_id" /></label>
-        <label>事件类型 <input v-model.trim="filters.kind" placeholder="如 import" /></label>
-        <label>起日（含） <input v-model="filters.since" type="date" /></label>
-        <label>止日（不含） <input v-model="filters.until" type="date" /></label>
-        <el-button native-type="submit">查询历史</el-button>
-      </form>
-      <p v-if="!auditRows.length">当前范围暂无办理历史。</p>
-      <details v-for="entry in auditRows" :key="entry.id" class="rd-panel">
-        <summary>{{ entry.created_at }} · {{ entry.actor === '__legacy__' ? '历史未登记' : entry.actor }} · {{ entry.kind }} · {{ entry.object_id || entry.module_key || entry.id }}</summary>
-        <pre>{{ JSON.stringify(entry.data, null, 2) }}</pre>
-      </details>
-      <div class="rd-row">
-        <el-button :disabled="!offset" @click="loadHistory(offset - 30)">上一页</el-button>
-        <el-button :disabled="auditRows.length < 30" @click="loadHistory(offset + 30)">下一页</el-button>
-      </div>
-    </template>
+    <ResearchHistory v-else :projects="projects" :initial-project="projectId" />
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import DataImportWorkspace from './DataImportWorkspace.vue'
 import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
+import ResearchHistory from './ResearchHistory.vue'
 import ResearchPager from './ResearchPager.vue'
 import { usePagedList, withLookahead } from '../services/pagedList.js'
 import ResearchStatistics from './ResearchStatistics.vue'
@@ -272,11 +249,8 @@ const suggestions = ref(null)
 const comparison = ref(null)
 const selection = ref([])
 const workflow = usePagedList(withLookahead(researchApi.objects))
-const auditRows = ref([])
 const draftRows = ref([])
 const draftOffset = ref(0)
-const offset = ref(0)
-const filters = reactive({ actor: '', object_id: '', kind: '', since: '', until: '' })
 const notice = ref('')
 const error = ref('')
 const working = ref(false)
@@ -504,21 +478,12 @@ async function applyDraft(draft, action) {
   working.value = false
 }
 
-async function loadHistory(position) {
-  await safely(async () => {
-    const supplied = Object.fromEntries(Object.entries(filters).filter(([, value]) => value))
-    auditRows.value = await researchApi.history({ ...params.value, ...supplied, limit: 30, offset: position })
-    offset.value = position
-  })
-}
-
 watch(tab, (key) => {
   error.value = ''
   createMode.value = ''
   if (key === 'data-import') emit('refresh-uploads')
   if (key === 'workflow') loadWorkflow()
   if (key === 'assistant') loadDrafts()
-  if (key === 'history') loadHistory(0)
   history.replaceState({}, '', '?page=' + encodeURIComponent(key))
 })
 watch(analysisScope, () => { agentAction.value = 'analyze' })
@@ -529,7 +494,6 @@ onMounted(() => {
   if (tab.value === 'data-import') emit('refresh-uploads')
   if (tab.value === 'workflow') loadWorkflow()
   if (tab.value === 'assistant') loadDrafts()
-  if (tab.value === 'history') loadHistory(0)
 })
 </script>
 

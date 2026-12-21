@@ -505,3 +505,14 @@ def test_project_search_pages_are_scoped_and_stable(api):
     assert [page["total"] for page in pages] == [2, 2, 2]
     assert [row["id"] for page in pages for row in page["results"]] == samples
     assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404
+
+def test_history_exclusive_end_date(api):
+    admin = login(api, "root-test")
+    pid, *_ = lineage(api, admin)
+    path = "/research/history"
+    params = {"project_id": pid}
+    day = api.get(path, headers=admin, params=params).json()[0]["created_at"][:10]
+    assert api.get(path, headers=admin, params={**params, "since": day}).json()
+    assert api.get(path, headers=admin, params={**params, "until": day}).json() == []
+    for start in (day, "9999-12-31"):
+        assert api.get(path, headers=admin, params={"since": start, "until": day}).status_code == 422

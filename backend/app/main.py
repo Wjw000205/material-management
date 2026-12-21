@@ -303,6 +303,8 @@ def assessment(object_id: str, session: Session, stage: Stage | None = None):
 def research_history(session: Session, project_id: str | None = None, module_key: str | None = None,
                      kind: str | None = None, actor: str | None = None, object_id: str | None = None,
                      since: date | None = None, until: date | None = None, limit: Limit = 30, offset: Offset = 0):
+    if since and until and since >= until:
+        raise HTTPException(422, "办理历史的止日必须晚于起日")
     with repository.transaction() as conn:
         return history(conn, session["user"], project_id=project_id, module_key=module_key, kind=kind, actor=actor,
                        object_id=object_id, since=since.isoformat() if since else None,
