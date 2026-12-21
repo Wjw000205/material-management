@@ -15,15 +15,18 @@ export function usePagedList(fetchPage, size = 30) {
   const state = reactive({ loading: false, error: '' })
   let controller
   let filters = {}
+  let requestedOffset = 0
 
   function reset() {
     controller?.abort()
+    requestedOffset = 0
     Object.assign(page, { rows: [], offset: 0, total: null, more: false })
     Object.assign(state, { loading: false, error: '' })
   }
 
   async function load(offset = 0) {
     controller?.abort()
+    requestedOffset = offset
     controller = new AbortController()
     const { signal } = controller
     state.loading = true
@@ -49,5 +52,5 @@ export function usePagedList(fetchPage, size = 30) {
     return load()
   }
 
-  return { page, state, search, load, reset }
+  return { page, state, search, load, reset, retry: () => load(requestedOffset) }
 }

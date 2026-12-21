@@ -64,6 +64,12 @@ npm run build
 Pop-Location
 ```
 
+### 工作台浏览器回归
+
+安装后端依赖和前端依赖后，在 `frontend` 目录运行 `npx playwright install chromium`，再运行 `npm run test:workspace`。该命令构建前端，在本机随机端口启动 FastAPI，使用临时 SQLite 库和独立测试账户。退出后自动清理测试库。
+
+脚本用 51 个项目、30 个任务和 31 个上传文件检查翻页失败重试、跨页比较选择、项目范围切换、上级对象选项、历史条件隔离、草稿筛选和上传末页。
+
 ## 软件说明书
 
 使用已安装 `python-docx` 的文档环境生成新版使用说明书。

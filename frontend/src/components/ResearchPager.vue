@@ -13,11 +13,11 @@
       <el-button :disabled="state.loading || !page.offset" @click="load(page.offset - page.size)">上一页</el-button>
       <el-button :disabled="state.loading || !page.more" @click="load(page.offset + page.size)">下一页</el-button>
     </template>
-    <el-button v-if="state.error" @click="load(page.offset)">重新加载当前页</el-button>
+    <el-button v-if="state.error" @click="retry">重试查询</el-button>
   </div>
 </template>
 
 <script setup>
 const props = defineProps({ list: { type: Object, required: true }, empty: String })
-const { page, state, load } = props.list
+const { page, state, load, retry } = props.list
 </script>
