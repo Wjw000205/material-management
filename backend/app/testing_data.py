@@ -1,5 +1,5 @@
 from fastapi import HTTPException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from .business import check_resource, conflict, missing, object_for, project_of, scope
 from .repository import audit, new_id, now, objects, observations, row_for, uploads
@@ -19,11 +19,12 @@ def file_row(conn, user, upload_id, *, write=False, lock=False, content=False):
 
 
 def list_uploads(conn, user, limit, offset):
-    stmt = select(*UPLOAD_COLUMNS).where(scope(conn, user, uploads),
-                                         uploads.c.data["module_key"].as_string() == "data-import").order_by(
+    conditions = (scope(conn, user, uploads), uploads.c.data["module_key"].as_string() == "data-import")
+    total = conn.scalar(select(func.count()).select_from(uploads).where(*conditions))
+    stmt = select(*UPLOAD_COLUMNS).where(*conditions).order_by(
         uploads.c.created_at.desc(), uploads.c.id.desc(),
     ).limit(limit).offset(offset)
-    return [public_upload(row) for row in conn.execute(stmt).mappings()]
+    return total, [public_upload(row) for row in conn.execute(stmt).mappings()]
 
 
 def public_upload(row):

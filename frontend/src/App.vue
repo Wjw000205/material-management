@@ -48,7 +48,7 @@
   </section>
 
   <ResearchBusinessWorkspace v-else-if="!demoMode" :key="currentUser.username" :user="currentUser"
-    :uploads="dataUploads" :loading-uploads="dataUploadLoading" :uploading="dataUploadUploading"
+    :upload-list="uploadList" :uploading="dataUploadUploading"
     :upload-error="dataUploadError" :upload-id="selectedDataUploadId"
     @logout="logout" @refresh-uploads="loadDataUploads" @upload="uploadMaterialDataFile"
     @select-upload="selectedDataUploadId = $event" @download="downloadMaterialDataFile" @remove="removeMaterialDataFile" />
@@ -155,7 +155,7 @@
         :data-uploads="dataUploads"
         :data-upload-loading="dataUploadLoading"
         :data-upload-uploading="dataUploadUploading"
-        :data-upload-error="dataUploadError"
+        :data-upload-error="dataUploadError || uploadList.state.error"
         :selected-data-upload-id="selectedDataUploadId"
         @navigate="selectModule"
         @select-object="setResearchContext"
@@ -605,7 +605,7 @@
           :data-uploads="dataUploads"
           :data-upload-loading="dataUploadLoading"
           :data-upload-uploading="dataUploadUploading"
-          :data-upload-error="dataUploadError"
+          :data-upload-error="dataUploadError || uploadList.state.error"
           :selected-data-upload-id="selectedDataUploadId"
           @navigate="selectModule"
           @select-object="setResearchContext"
@@ -776,6 +776,7 @@
 
 <script setup>
 import axios from 'axios'
+import { usePagedList } from './services/pagedList.js'
 import ResearchBusinessWorkspace from './components/ResearchBusinessWorkspace.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -955,8 +956,14 @@ const operationLoading = ref(false)
 const operationSaving = ref(false)
 const operationNotice = ref('')
 const operationPanelOpen = ref({})
-const dataUploads = ref([])
-const dataUploadLoading = ref(false)
+const uploadList = usePagedList(async (params, signal) => {
+  const { data } = await axios.get('/testing/data-uploads', {
+    params: { module_key: 'data-import', ...params }, signal,
+  })
+  return { results: data.uploads, total: data.total }
+})
+const dataUploads = computed(() => uploadList.page.rows)
+const dataUploadLoading = computed(() => uploadList.state.loading)
 const dataUploadUploading = ref(false)
 const dataUploadError = ref('')
 const selectedDataUploadId = ref('')
@@ -1687,10 +1694,9 @@ async function logout() {
   localStorage.removeItem(AUTH_TOKEN_KEY)
   setAuthToken('')
   currentUser.value = null
-  dataUploads.value = []
+  uploadList.reset()
   selectedDataUploadId.value = ''
   dataUploadError.value = ''
-  dataUploadLoading.value = false
   dataUploadUploading.value = false
   operationForms.value = {}
   activeOperation.value = {}
@@ -1764,24 +1770,15 @@ function dataUploadErrorMessage(error, fallback) {
   return error?.message ? `${fallback}：${error.message}` : fallback
 }
 
-async function loadDataUploads() {
-  const owner = accountGeneration
-  dataUploadLoading.value = true
-  dataUploadError.value = ''
-  try {
-    const response = await axios.get('/testing/data-uploads', {
-      params: { module_key: 'data-import', limit: 30 },
-    })
-    if (owner !== accountGeneration) return
-    dataUploads.value = response.data.uploads
-    if (!dataUploads.value.some((item) => item.upload_id === selectedDataUploadId.value)) {
-      selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
-    }
-  } catch (error) {
-    if (owner === accountGeneration) dataUploadError.value = dataUploadErrorMessage(error, '上传记录读取失败')
-  } finally {
-    if (owner === accountGeneration) dataUploadLoading.value = false
+watch(dataUploads, (rows) => {
+  if (!rows.some((item) => item.upload_id === selectedDataUploadId.value)) {
+    selectedDataUploadId.value = rows[0]?.upload_id || ''
   }
+})
+
+function loadDataUploads(offset = uploadList.page.offset) {
+  dataUploadError.value = ''
+  return uploadList.load(offset)
 }
 
 async function uploadMaterialDataFile(payload) {
@@ -1799,8 +1796,8 @@ async function uploadMaterialDataFile(payload) {
     const response = await axios.post('/testing/data-uploads', body)
     if (owner !== accountGeneration) return
     const upload = response.data.upload
-    dataUploads.value = [upload, ...dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)]
     selectedDataUploadId.value = upload.upload_id
+    await loadDataUploads(0)
     ElMessage.success(`已保存并解析 ${upload.original_name}`)
   } catch (error) {
     if (owner === accountGeneration) dataUploadError.value = dataUploadErrorMessage(error, '文件上传失败')
@@ -1836,8 +1833,8 @@ async function removeMaterialDataFile(upload) {
     if (owner !== accountGeneration) return
     await axios.delete(`/testing/data-uploads/${upload.upload_id}`)
     if (owner !== accountGeneration) return
-    dataUploads.value = dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)
-    selectedDataUploadId.value = dataUploads.value[0]?.upload_id || ''
+    uploadList.page.rows = dataUploads.value.filter((item) => item.upload_id !== upload.upload_id)
+    await loadDataUploads()
     ElMessage.success('上传记录及原文件已删除')
   } catch (error) {
     if (error === 'cancel' || error === 'close') return

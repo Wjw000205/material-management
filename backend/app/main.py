@@ -34,7 +34,7 @@ from .catalog import MATERIALS, PROJECTS
 from .material_comparison import compare_material_objects
 from .material_profile import material_object_profile
 from .material_search import search_material_entities
-from .object_views import business_profile, search_item, suggest_evidence
+from .object_views import business_profile, search_entities, suggest_evidence
 from .operations import ai_fill_operation_values, build_operation_template, operation_definition
 from .repository import StorageConfigurationError, audit, new_id, now, repository, uploads
 from .testing_data import file_row, import_file, list_uploads, original_bytes, public_upload, remove_file, store_file, test_observations
@@ -258,6 +258,16 @@ def research_objects(session: Session, kind: str | None = None, project_id: str 
                             limit=limit, offset=offset)
 
 
+@private.get("/research/object-options")
+def object_options(session: Session, kinds: list[str] = Query(min_length=1, max_length=7),
+                   project_id: str | None = None, limit: Limit = 100, offset: Offset = 0):
+    if not set(kinds) <= SCAN_KINDS:
+        raise HTTPException(422, "请选择有效的研发对象类型")
+    with repository.transaction() as conn:
+        return list_objects(conn, session["user"], kinds=kinds, project_id=project_id,
+                            options_only=True, limit=limit, offset=offset)
+
+
 @private.get("/research/objects/{object_id}")
 def research_object(object_id: str, session: Session):
     with repository.transaction() as conn:
@@ -303,6 +313,8 @@ def assessment(object_id: str, session: Session, stage: Stage | None = None):
 def research_history(session: Session, project_id: str | None = None, module_key: str | None = None,
                      kind: str | None = None, actor: str | None = None, object_id: str | None = None,
                      since: date | None = None, until: date | None = None, limit: Limit = 30, offset: Offset = 0):
+    if since and until and since >= until:
+        raise HTTPException(422, "办理历史的止日必须晚于起日")
     with repository.transaction() as conn:
         return history(conn, session["user"], project_id=project_id, module_key=module_key, kind=kind, actor=actor,
                        object_id=object_id, since=since.isoformat() if since else None,
@@ -343,16 +355,14 @@ def list_materials(session: Session, limit: Limit = 50, offset: Offset = 0):
 def material_search(
     session: Session, q: str = Query(default="", max_length=120),
     scope: Literal["all", "material", "formula", "project", "sample", "batch", "characterization", "test"] = "all",
-    limit: int = Query(default=24, ge=1, le=50), project_id: str | None = None,
+    limit: int = Query(default=24, ge=1, le=50), project_id: str | None = None, offset: Offset = 0,
 ):
     with repository.transaction() as conn:
-        records = list_objects(conn, session["user"], project_id=project_id)
-        projects = {item["id"]: item for item in records if item["kind"] == "project"}
-        entities = [search_item(item, projects[project_of(item)]) for item in records if item["kind"] in SCAN_KINDS]
+        entities = search_entities(conn, session["user"], project_id)
     if repository.demo and not project_id:
         from .material_search import build_material_search_index
         entities.extend(build_material_search_index())
-    return search_material_entities(q.strip(), scope, limit, entities=entities, demo=repository.demo)
+    return search_material_entities(q.strip(), scope, limit, offset=offset, entities=entities, demo=repository.demo)
 
 
 def _get_profile(conn, user, object_id):
@@ -410,8 +420,8 @@ async def create_data_upload(
 @private.get("/testing/data-uploads")
 def list_data_uploads(session: Session, module_key: str = "data-import", limit: Limit = 20, offset: Offset = 0):
     with repository.transaction() as conn:
-        uploads = list_uploads(conn, session["user"], limit, offset) if module_key == "data-import" else []
-    return {"total": len(uploads), "uploads": uploads, "storage": repository.source}
+        total, items = list_uploads(conn, session["user"], limit, offset) if module_key == "data-import" else (0, [])
+    return {"total": total, "uploads": items, "storage": repository.source}
 
 
 @private.get("/testing/data-uploads/{upload_id}")
@@ -585,9 +595,10 @@ async def agent_run(request: AgentRunRequest, session: Session):
 
 
 @private.get("/assistant/drafts")
-def fetch_drafts(session: Session, limit: Limit = 30, offset: Offset = 0):
+def fetch_drafts(session: Session, limit: Limit = 30, offset: Offset = 0,
+                 status: Literal["pending", "confirmed", "discarded"] | None = None):
     with repository.transaction() as conn:
-        return list_drafts(conn, session["user"], limit, offset)
+        return list_drafts(conn, session["user"], limit, offset, status)
 
 
 @private.post("/assistant/drafts/{draft_id}/confirm")

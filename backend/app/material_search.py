@@ -474,16 +474,11 @@ def _entity_fields(entity: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def _match_entity(entity: dict[str, Any], query: str) -> tuple[int, list[str]] | None:
-    if not query:
+def _match_entity(entity, normalized_query, tokens):
+    if not normalized_query:
         return int(entity.get("priority", 0)), []
 
     fields = _entity_fields(entity)
-    normalized_query = _normalize(query)
-    tokens = [_normalize(token) for token in re.split(r"\s+", query.strip()) if _normalize(token)]
-    if not tokens:
-        tokens = [normalized_query]
-
     normalized_fields = {label: _normalize(value) for label, value in fields.items()}
     haystack = "".join(normalized_fields.values())
     if any(token not in haystack for token in tokens):
@@ -512,28 +507,32 @@ def _match_entity(entity: dict[str, Any], query: str) -> tuple[int, list[str]] |
     return score, matched_fields
 
 
-def search_material_entities(query="", scope="all", limit=24, *, entities=None, demo=True):
+def search_material_entities(query="", scope="all", limit=24, *, offset=0, entities=None, demo=True):
     if scope != "all" and scope not in TYPE_LABELS:
         raise ValueError(f"Unsupported material search scope: {scope}")
 
-    matched: list[dict[str, Any]] = []
+    normalized_query = _normalize(query)
+    tokens = [token for part in query.split() if (token := _normalize(part))]
+    scoped = []
+    facets = Counter()
     for entity in (build_material_search_index() if entities is None else entities):
-        match = _match_entity(entity, query)
+        match = _match_entity(entity, normalized_query, tokens)
         if match is None:
             continue
-        score, matched_fields = match
-        matched.append({**entity, "score": score, "matched_fields": matched_fields})
+        kind = entity["entity_type"]
+        facets[kind] += 1
+        if scope == "all" or kind == scope:
+            score, matched_fields = match
+            scoped.append({**entity, "score": score, "matched_fields": matched_fields})
 
-    facets = Counter(item["entity_type"] for item in matched)
-    scoped = matched if scope == "all" else [item for item in matched if item["entity_type"] == scope]
-    scoped.sort(key=lambda item: (-item["score"], TYPE_ORDER[item["entity_type"]], item["title"]))
+    scoped.sort(key=lambda item: (-item["score"], TYPE_ORDER[item["entity_type"]], item["title"], item["id"]))
 
     results = []
-    for item in scoped[:limit]:
+    for item in scoped[offset:offset + limit]:
         results.append({key: value for key, value in item.items() if key not in {"keywords", "priority"}})
 
     facet_items = [
-        {"key": "all", "label": "全部", "count": len(matched)},
+        {"key": "all", "label": "全部", "count": sum(facets.values())},
         *[
             {"key": key, "label": label, "count": facets.get(key, 0)}
             for key, label in TYPE_LABELS.items()
@@ -541,8 +540,8 @@ def search_material_entities(query="", scope="all", limit=24, *, entities=None, 
     ]
 
     suggestions = SCOPE_SUGGESTIONS.get(scope, SCOPE_SUGGESTIONS["all"]) if demo else []
-    if query and results:
-        suggestions = list(dict.fromkeys([results[0]["family"], results[0]["title"], *suggestions]))[:5]
+    if query and scoped:
+        suggestions = list(dict.fromkeys([scoped[0]["family"], scoped[0]["title"], *suggestions]))[:5]
 
     return {
         "query": query,

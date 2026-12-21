@@ -206,9 +206,12 @@ def experiment_combinations(data):
     ]
 
 
-def list_objects(conn, user, *, kind=None, project_id=None, parent_id=None,
-                 limit=None, offset=0):
-    statement = select(objects).where(scope(conn, user, objects)).order_by(objects.c.created_at, objects.c.id)
+def list_objects(conn, user, *, kind=None, kinds=None, project_id=None, parent_id=None,
+                 limit=None, offset=0, options_only=False):
+    columns = (objects.c.id, objects.c.kind, objects.c.name, objects.c.version) if options_only else (objects,)
+    statement = select(*columns).where(scope(conn, user, objects)).order_by(objects.c.created_at, objects.c.id)
+    if kinds is not None:
+        statement = statement.where(objects.c.kind.in_(kinds))
     if kind:
         statement = statement.where(objects.c.kind == kind)
     if project_id:

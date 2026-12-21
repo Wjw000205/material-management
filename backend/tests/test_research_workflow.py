@@ -495,3 +495,62 @@ def test_assistant_provider_typed_result(api, monkeypatch):
     assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     failure = api.post("/assistant/runs", json=body, headers=admin).json()
     assert failure["mode"] == "deterministic" and failure["error"] == "ValidationError"
+
+def test_project_search_pages_are_scoped_and_stable(api):
+    admin = login(api, "root-test")
+    pid, _, _, _, samples = lineage(api, admin)
+    path = "/research/materials/search"
+    params = {"project_id": pid, "scope": "sample", "limit": 1}
+    pages = [api.get(path, headers=admin, params={**params, "offset": i}).json() for i in range(3)]
+    assert [page["total"] for page in pages] == [2, 2, 2]
+    assert [row["id"] for page in pages for row in page["results"]] == samples
+    assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404
+
+def test_history_exclusive_end_date(api):
+    admin = login(api, "root-test")
+    pid, *_ = lineage(api, admin)
+    path = "/research/history"
+    params = {"project_id": pid}
+    day = api.get(path, headers=admin, params=params).json()[0]["created_at"][:10]
+    assert api.get(path, headers=admin, params={**params, "since": day}).json()
+    assert api.get(path, headers=admin, params={**params, "until": day}).json() == []
+    for start in (day, "9999-12-31"):
+        assert api.get(path, headers=admin, params={"since": start, "until": day}).status_code == 422
+
+def test_draft_status_filter_respects_visibility_and_paging(api):
+    admin = login(api, "root-test")
+    pid, *_ = lineage(api, admin)
+    payload = {"module_key": "task-kanban", "action": "task", "object_id": pid,
+               "version": 1, "instruction": "安排校验任务"}
+    ids = sorted(api.post("/assistant/runs", headers=admin, json=payload).json()["drafts"][0]["draft_id"]
+                 for _ in range(2))
+    path = "/assistant/drafts"
+    assert api.post(f"{path}/{ids[0]}/discard", headers=admin).status_code == 200
+    for status, expected in (("discarded", ids[0]), ("pending", ids[1])):
+        params = {"status": status, "limit": 1}
+        assert api.get(path, headers=admin, params=params).json()[0]["draft_id"] == expected
+        assert api.get(path, headers=login(api, "rd-test"), params=params).json() == []
+    assert api.get(path, headers=admin, params={"status": "unknown"}).status_code == 422
+
+def test_parent_options_project_only_required_fields(api):
+    admin = login(api, "root-test")
+    pid, _, _, batches, samples = lineage(api, admin)
+    path = "/research/object-options"
+    params = {"project_id": pid, "kinds": ["batch", "sample"]}
+    rows = api.get(path, headers=admin, params=params).json()
+    assert {row["id"] for row in rows} == set(batches + samples)
+    assert all(set(row) == {"id", "kind", "name", "version"} for row in rows)
+    assert api.get(path, headers=admin, params={**params, "limit": 1, "offset": 2}).json() == rows[2:3]
+    assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404
+    assert api.get(path, headers=admin, params={"kinds": "task"}).status_code == 422
+
+def test_upload_count_includes_only_visible_files_across_pages(api):
+    admin = login(api, "root-test")
+    researcher = login(api, "rd-test")
+    ids = {upload_csv(api, admin)["upload_id"] for _ in range(2)}
+    path = "/testing/data-uploads"
+    pages = [api.get(path, headers=admin, params={"limit": 1, "offset": i}).json() for i in range(3)]
+    assert [page["total"] for page in pages] == [2, 2, 2]
+    assert {row["upload_id"] for page in pages for row in page["uploads"]} == ids
+    assert api.get(path, headers=researcher).json()["total"] == 0
+    assert api.get(path, headers=admin, params={"module_key": "other"}).json()["total"] == 0

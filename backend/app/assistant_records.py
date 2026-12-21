@@ -38,11 +38,11 @@ def save_run(conn, user, module_key, instruction, result, *, target=None, versio
     return {**result, "run_id": run_id, "drafts": persisted}
 
 
-def list_drafts(conn, user, limit, offset):
-    statement = select(drafts.c.data).where(scope(conn, user, drafts)).order_by(
-        drafts.c.id,
-    ).limit(limit).offset(offset)
-    return list(conn.execute(statement).scalars())
+def list_drafts(conn, user, limit, offset, status=None):
+    statement = select(drafts.c.data).where(scope(conn, user, drafts))
+    if status:
+        statement = statement.where(drafts.c.status == status)
+    return list(conn.execute(statement.order_by(drafts.c.id).limit(limit).offset(offset)).scalars())
 
 
 def transition(conn, user, draft_id, status, *, demo=False):

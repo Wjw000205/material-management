@@ -24,7 +24,7 @@
               <option v-for="item in projects" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
-          <label>检索 <input v-model.trim="query" placeholder="名称、编号或指标" /></label>
+          <label>检索 <input v-model.trim="query" maxlength="120" placeholder="名称、编号或指标" /></label>
           <label>类型
             <select v-model="kind" @change="search">
               <option value="all">全部</option>
@@ -33,26 +33,26 @@
           </label>
           <el-button native-type="submit">搜索</el-button>
         </form>
-        <el-button v-if="user.role !== 'viewer'" type="primary" @click="showForm('objects')">登记研发对象</el-button>
+        <el-button v-if="user.role !== 'viewer'" type="primary" @click="createMode = 'objects'">登记研发对象</el-button>
         <el-button :disabled="selection.length < 2" @click="compare">比较（{{ selection.length }}/4）</el-button>
       </div>
+      <ComparisonSelection :items="chosen" @remove="removeChoice" @clear="clearChoices" />
       <ResearchStatistics :project-id="projectId" :kind="kind" :revision="statisticsRevision" />
-      <ResearchCreateForm v-if="createMode === 'objects'" :rows="eligibleRows" :preferred="kind"
+      <ResearchCreateForm v-if="createMode === 'objects'" :project-id="projectId" :preferred="kind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
       <MaterialComparisonWorkspace v-if="comparison" :comparison="comparison"
         @close="comparison = null" @select-object="openProfile($event.id)" />
       <div v-else class="rd-table">
-        <p v-if="!results.length">暂无符合条件的研发对象。可从登记项目开始。</p>
-        <table v-else>
+        <table v-if="results.length">
           <thead><tr><th>对比</th><th>名称</th><th>类型</th><th>项目阶段</th><th>编号</th></tr></thead>
           <tbody><tr v-for="item in results" :key="item.id">
-            <td><input v-model="selection" :value="item.id" :disabled="selection.length >= 4 && !selection.includes(item.id)"
+            <td><input :checked="selection.includes(item.id)" @change="toggleChoice(item)" :disabled="selection.length >= 4 && !selection.includes(item.id)"
               type="checkbox" :aria-label="'对比 ' + item.title" /></td>
             <td><button class="rd-link" @click="openProfile(item.id)">{{ item.title }}</button></td>
             <td>{{ item.type_label }}</td><td>{{ item.stage }}</td><td><code>{{ item.id }}</code></td>
           </tr></tbody>
         </table>
-        <p v-if="results.length">显示 {{ results.length }} / {{ resultTotal }} 条。可按名称、编号或项目缩小检索范围。</p>
+        <ResearchPager :list="materials" empty="暂无符合条件的研发对象。可从登记项目开始。" />
       </div>
       <ResearchObjectWorkspace v-if="profile && !comparison" :key="profile.object.id"
         :profile="profile" :loading="false" @select-object="openProfile($event.id)" @navigate="navigate"
@@ -89,11 +89,15 @@
       </section>
     </template>
 
-    <DataImportWorkspace v-else-if="tab === 'data-import'" formal :uploads="uploads" :loading="loadingUploads"
+    <DataImportWorkspace v-else-if="tab === 'data-import'" formal :uploads="uploadList.page.rows" :loading="uploadList.state.loading"
       :uploading="uploading" :error="uploadError" :selected-upload-id="uploadId"
       :sample-id="profile?.object?.entity_type === 'sample' ? profile.object.id : ''"
       @upload="emit('upload', $event)" @refresh="emit('refresh-uploads')" @select="emit('select-upload', $event)"
-      @download="emit('download', $event)" @remove="emit('remove', $event)" @imported="imported" />
+      @download="emit('download', $event)" @remove="emit('remove', $event)" @imported="imported">
+      <template #pagination>
+        <ResearchPager v-if="uploadList.page.rows.length || uploadList.state.error" :list="uploadList" />
+      </template>
+    </DataImportWorkspace>
 
     <template v-else-if="tab === 'workflow'">
       <div class="rd-row">
@@ -108,12 +112,11 @@
             <option v-for="key in workflows" :key="key" :value="key">{{ typeLabels[key] }}</option>
           </select>
         </label>
-        <el-button v-if="user.role !== 'viewer' && flowKind !== 'artifact'" @click="showForm('workflow')">新建{{ typeLabels[flowKind] }}</el-button>
+        <el-button v-if="user.role !== 'viewer' && flowKind !== 'artifact'" @click="createMode = 'workflow'">新建{{ typeLabels[flowKind] }}</el-button>
       </div>
-      <ResearchCreateForm v-if="createMode === 'workflow'" :key="flowKind" :rows="eligibleRows" :preferred="flowKind"
+      <ResearchCreateForm v-if="createMode === 'workflow'" :key="flowKind" :project-id="projectId" :preferred="flowKind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
-      <p v-if="!flowRows.length">当前范围暂无记录。</p>
-      <article v-for="item in flowRows" :key="item.id" class="rd-panel">
+      <article v-for="item in workflow.page.rows" :key="item.id" class="rd-panel">
         <div class="rd-row">
           <strong>{{ item.name }}</strong><code>{{ item.id }}</code>
           <span>{{ item.data.status || item.data.approval || '已登记' }}</span>
@@ -122,7 +125,7 @@
         </div>
         <p v-if="item.data.description">{{ item.data.description }}</p>
         <p v-if="item.data.schedule">{{ item.data.schedule.start }} → {{ item.data.schedule.end }} · {{ item.data.schedule.equipment }}</p>
-        <ResearchWorkflowActions :item="item" :user="user" @changed="loadWorkflow(flowOffset)"
+        <ResearchWorkflowActions :item="item" :user="user" @changed="reloadWorkflow"
           @download="emit('download', $event)" />
         <p v-if="item.data.combinations">{{ item.data.combinations.length }} 个可行组合，已分配批次和样品。</p>
         <details v-if="item.data.combinations">
@@ -148,10 +151,7 @@
           <el-button @click="editing = null">取消</el-button>
         </form>
       </article>
-      <div class="rd-row" v-if="flowOffset || flowRows.length === 30">
-        <el-button :disabled="!flowOffset" @click="loadWorkflow(flowOffset - 30)">上一页</el-button>
-        <el-button :disabled="flowRows.length < 30" @click="loadWorkflow(flowOffset + 30)">下一页</el-button>
-      </div>
+      <ResearchPager :list="workflow" empty="当前范围暂无记录。" />
     </template>
 
     <template v-else-if="tab === 'assistant'">
@@ -191,58 +191,44 @@
         <details><summary>输入对象与计算结果</summary><pre>{{ JSON.stringify(analysis.data, null, 2) }}</pre></details>
       </article>
       <h2>草稿</h2>
-      <p v-if="!draftRows.length">暂无草稿。</p>
-      <article v-for="draft in draftRows" :key="draft.draft_id" class="rd-panel rd-row">
-        <strong>{{ draft.title }}</strong> <span>{{ draft.status }}</span>
+      <div class="rd-row">
+        <label>草稿状态
+          <select v-model="draftStatus" @change="loadDrafts">
+            <option value="">全部状态</option>
+            <option v-for="(label, key) in draftLabels" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </label>
+      </div>
+      <article v-for="draft in drafts.page.rows" :key="draft.draft_id" class="rd-panel rd-row">
+        <strong>{{ draft.title }}</strong> <span>{{ draftLabels[draft.status] || draft.status }}</span>
         <code v-if="draft.application?.object_id">{{ draft.application.object_id }}</code>
         <el-button v-if="draft.status === 'pending' && user.role !== 'viewer'" :disabled="working"
           @click="applyDraft(draft, 'confirm')">确认办理</el-button>
         <el-button v-if="draft.status === 'pending' && user.role !== 'viewer'" :disabled="working"
           @click="applyDraft(draft, 'discard')">放弃</el-button>
       </article>
-      <div class="rd-row" v-if="draftOffset || draftRows.length === 30">
-        <el-button :disabled="!draftOffset" @click="loadDrafts(draftOffset - 30)">上一页</el-button>
-        <el-button :disabled="draftRows.length < 30" @click="loadDrafts(draftOffset + 30)">下一页</el-button>
-      </div>
+      <ResearchPager :list="drafts" empty="当前范围暂无草稿。" />
     </template>
 
     <ResearchProjectActions v-else-if="tab === 'project-admin'" :user="user" :projects="projects"
       :current="profile?.object" @download="emit('download', $event)" @changed="refresh" />
 
-    <template v-else>
-      <form class="rd-row" @submit.prevent="loadHistory(0)">
-        <label>项目范围
-          <select v-model="projectId">
-            <option value="">全部可见项目</option>
-            <option v-for="item in projects" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
-        <label>操作者 <input v-model.trim="filters.actor" /></label>
-        <label>对象 ID <input v-model.trim="filters.object_id" /></label>
-        <label>事件类型 <input v-model.trim="filters.kind" placeholder="如 import" /></label>
-        <label>起日（含） <input v-model="filters.since" type="date" /></label>
-        <label>止日（不含） <input v-model="filters.until" type="date" /></label>
-        <el-button native-type="submit">查询历史</el-button>
-      </form>
-      <p v-if="!auditRows.length">当前范围暂无办理历史。</p>
-      <details v-for="entry in auditRows" :key="entry.id" class="rd-panel">
-        <summary>{{ entry.created_at }} · {{ entry.actor === '__legacy__' ? '历史未登记' : entry.actor }} · {{ entry.kind }} · {{ entry.object_id || entry.module_key || entry.id }}</summary>
-        <pre>{{ JSON.stringify(entry.data, null, 2) }}</pre>
-      </details>
-      <div class="rd-row">
-        <el-button :disabled="!offset" @click="loadHistory(offset - 30)">上一页</el-button>
-        <el-button :disabled="auditRows.length < 30" @click="loadHistory(offset + 30)">下一页</el-button>
-      </div>
-    </template>
+    <ResearchHistory v-else :projects="projects" :initial-project="projectId" />
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import DataImportWorkspace from './DataImportWorkspace.vue'
+import ComparisonSelection from './ComparisonSelection.vue'
+import { useComparisonSelection } from '../services/comparisonSelection.js'
 import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
+import ResearchHistory from './ResearchHistory.vue'
+import ResearchPager from './ResearchPager.vue'
+import { latestRequest } from '../services/latestRequest.js'
+import { usePagedList, withLookahead } from '../services/pagedList.js'
 import ResearchStatistics from './ResearchStatistics.vue'
 import ResearchProjectActions from './ResearchProjectActions.vue'
 import ResearchWorkflowActions from './ResearchWorkflowActions.vue'
@@ -251,7 +237,7 @@ import { lineageKinds, priorities, typeLabels } from '../data/researchForms.js'
 import { requestError, researchApi } from '../services/researchApi.js'
 
 const props = defineProps({
-  user: { type: Object, required: true }, uploads: Array, loadingUploads: Boolean, uploading: Boolean,
+  user: { type: Object, required: true }, uploadList: { type: Object, required: true }, uploading: Boolean,
   uploadError: String, uploadId: String,
 })
 const emit = defineEmits(['logout', 'upload', 'refresh-uploads', 'select-upload', 'download', 'remove'])
@@ -266,21 +252,22 @@ const flowKind = ref('task')
 const query = ref('')
 const projectId = ref('')
 const projects = ref([])
-const rows = ref([])
-const results = ref([])
-const resultTotal = ref(0)
+const projectRequest = latestRequest()
+const profileRequest = latestRequest()
+const suggestionRequest = latestRequest()
+let searchDirty = true
+const materials = usePagedList(researchApi.search, 50)
+const results = computed(() => materials.page.rows)
 const statisticsRevision = ref(0)
 const profile = ref(null)
 const suggestions = ref(null)
 const comparison = ref(null)
-const selection = ref([])
-const flowRows = ref([])
-const flowOffset = ref(0)
-const auditRows = ref([])
-const draftRows = ref([])
-const draftOffset = ref(0)
-const offset = ref(0)
-const filters = reactive({ actor: '', object_id: '', kind: '', since: '', until: '' })
+const comparisonRequest = latestRequest()
+const { items: chosen, ids: selection, remove: removeChoice, toggle: toggleChoice, clear: clearChoices } = useComparisonSelection()
+const workflow = usePagedList(withLookahead(researchApi.objects))
+const drafts = usePagedList(withLookahead(researchApi.drafts))
+const draftLabels = { pending: '待确认', confirmed: '已确认', discarded: '已放弃' }
+const draftStatus = ref('')
 const notice = ref('')
 const error = ref('')
 const working = ref(false)
@@ -299,10 +286,6 @@ const batchDate = ref('')
 const updateDescription = ref('')
 const updateTargets = ref('[]')
 const params = computed(() => ({ project_id: projectId.value || undefined }))
-const eligibleRows = computed(() => {
-  if (!projectId.value) return rows.value
-  return rows.value.filter((item) => item.id === projectId.value || item.project_id === projectId.value)
-})
 const transitions = computed(() => {
   if (editing.value?.kind === 'task') return { open: '待办理', in_progress: '进行中', completed: '已完成', cancelled: '取消' }
   if (editing.value?.kind === 'review') return { approved: '通过', rejected: '退回' }
@@ -324,66 +307,72 @@ async function safely(callback) {
   catch (failure) { error.value = requestError(failure) }
 }
 
-async function allObjects(params) {
-  const items = []
-  for (let offset = 0; ; offset += 100) {
-    const page = await researchApi.objects({ ...params, limit: 100, offset })
-    items.push(...page)
-    if (page.length < 100) return items
-  }
+function search() {
+  searchDirty = false
+  comparisonRequest.cancel()
+  comparison.value = null
+  return materials.search({ ...params.value, q: query.value, scope: kind.value })
 }
 
-async function search() {
-  await safely(async () => {
-    const result = await researchApi.search({ ...params.value, q: query.value, scope: kind.value, limit: 50 })
-    results.value = result.results
-    resultTotal.value = result.total
-  })
+function loadProjects() {
+  return safely(() => projectRequest.run(
+    (signal) => researchApi.options(['project'], undefined, signal),
+    (items) => { projects.value = items },
+  ))
 }
 
 async function refresh() {
-  await safely(async () => {
-    projects.value = await allObjects({ kind: 'project' })
-    statisticsRevision.value += 1
-    await search()
-  })
+  statisticsRevision.value += 1
+  searchDirty = true
+  await Promise.all([loadProjects(), tab.value === 'objects' && search()])
 }
 
-async function showForm(mode) {
-  await safely(async () => {
-    rows.value = await allObjects(params.value)
-    createMode.value = mode
-  })
-}
-
-async function changeProject() {
-  selection.value = []
-  comparison.value = null
+function clearProfile() {
+  profileRequest.cancel()
+  suggestionRequest.cancel()
   profile.value = null
-  createMode.value = ''
-  if (tab.value === 'workflow') await loadWorkflow()
-  else await refresh()
+  suggestions.value = null
+  analysisScope.value = 'visible'
+  analysis.value = null
 }
 
-async function openProfile(id) {
-  await safely(async () => {
-    profile.value = await researchApi.profile(id)
-    suggestions.value = null
-    comparison.value = null
-    analysisScope.value = 'object'
-    agentAction.value = 'analyze'
-    tab.value = 'objects'
-  })
+function resetProject() {
+  clearProfile()
+  clearChoices()
+  comparison.value = null
+  createMode.value = ''
+  searchDirty = true
+  materials.reset()
+}
+
+function changeProject() {
+  resetProject()
+  if (tab.value === 'workflow') return loadWorkflow()
+  return search()
+}
+
+function openProfile(id) {
+  comparisonRequest.cancel()
+  clearProfile()
+  return safely(() => profileRequest.run(
+    (signal) => researchApi.profile(id, signal),
+    (result) => {
+      profile.value = result
+      comparison.value = null
+      analysisScope.value = 'object'
+      agentAction.value = 'analyze'
+    },
+  ))
 }
 
 async function showSuggestions(event) {
   if (event && !event.target.open) return
   const id = profile.value?.object.id
   if (!id) return
-  await safely(async () => {
-    const items = await researchApi.suggestions(id)
-    if (profile.value?.object.id === id) suggestions.value = items
-  })
+  await safely(() => suggestionRequest.run(
+    (signal) => researchApi.suggestions(id, signal),
+    (items) => { suggestions.value = items },
+  ))
 }
 
 async function linkEvidence(item) {
@@ -401,30 +390,39 @@ async function linkEvidence(item) {
     await researchApi.create({ kind: 'evidence_link', name: '参考 ' + item.title.slice(0, 195),
       description: reason, parent_id: parent, target_id: item.id })
     if (profile.value?.object.id === parent) {
-      profile.value = await researchApi.profile(parent)
-      await showSuggestions()
+      await profileRequest.run(
+        (signal) => researchApi.profile(parent, signal),
+        (result) => { profile.value = result },
+      )
+      if (profile.value?.object.id === parent) await showSuggestions()
     }
   })
 }
 
 async function compare() {
-  await safely(async () => { comparison.value = await researchApi.compare(selection.value) })
+  profileRequest.cancel()
+  await safely(() => comparisonRequest.run(
+    (signal) => researchApi.compare(selection.value, signal),
+    (result) => { comparison.value = result },
+  ))
 }
 
 async function saved(item) {
   createMode.value = ''
   notice.value = '已保存 ' + item.name
-  if (item.kind === 'project') projectId.value = item.id
+  if (item.kind === 'project') {
+    resetProject()
+    projectId.value = item.id
+  }
   await refresh()
   if (tab.value === 'workflow') await loadWorkflow()
-  else await openProfile(item.id)
+  else if (tab.value === 'objects' && lineageKinds.includes(item.kind)) await openProfile(item.id)
 }
 
 async function imported(receipt) {
   emit('refresh-uploads')
   notice.value = '测试数据已导入 · ' + receipt.test_id
-  await refresh()
-  await safely(async () => { profile.value = await researchApi.profile(receipt.mapping.sample_id) })
+  await Promise.all([refresh(), openProfile(receipt.mapping.sample_id)])
 }
 
 function navigate(module) {
@@ -435,12 +433,16 @@ function navigate(module) {
   }
 }
 
-async function loadWorkflow(position = 0) {
-  if (typeof position !== 'number') position = 0
-  await safely(async () => {
-    flowRows.value = await researchApi.objects({ ...params.value, kind: flowKind.value, limit: 30, offset: position })
-    flowOffset.value = position
-  })
+function loadWorkflow() {
+  editing.value = null
+  createMode.value = ''
+  return workflow.search({ ...params.value, kind: flowKind.value })
+}
+
+function reloadWorkflow() {
+  editing.value = null
+  statisticsRevision.value += 1
+  return workflow.load(workflow.page.offset)
 }
 
 function openEditor(item) {
@@ -465,17 +467,13 @@ async function applyEdit() {
     await researchApi.update(item.kind === 'review' ? 'reviews' : item.kind === 'deviation' ? 'risks' : item.kind + 's', item.id, patch)
     editing.value = null
     notice.value = '办理结果已保存'
-    await loadWorkflow(flowOffset.value)
-    statisticsRevision.value += 1
+    await reloadWorkflow()
   })
   working.value = false
 }
 
-async function loadDrafts(position = 0) {
-  await safely(async () => {
-    draftRows.value = await researchApi.drafts({ limit: 30, offset: position })
-    draftOffset.value = position
-  })
+function loadDrafts() {
+  return drafts.search({ status: draftStatus.value || undefined })
 }
 
 async function analyze() {
@@ -492,7 +490,10 @@ async function analyze() {
       version: profile.value.object.version, description: updateDescription.value, targets: JSON.parse(updateTargets.value),
     }
     analysis.value = await researchApi.agent(context)
-    await loadDrafts()
+    if (analysis.value.drafts?.length) {
+      draftStatus.value = 'pending'
+      await loadDrafts()
+    }
   })
   working.value = false
 }
@@ -502,37 +503,45 @@ async function applyDraft(draft, action) {
   await safely(async () => {
     const receipt = await researchApi.transition(draft.draft_id, action)
     notice.value = receipt.message
-    await loadDrafts(draftOffset.value)
-    await refresh()
+    await drafts.load(drafts.page.offset)
+    if (action === 'confirm') await refresh()
   })
   working.value = false
 }
 
-async function loadHistory(position) {
-  await safely(async () => {
-    const supplied = Object.fromEntries(Object.entries(filters).filter(([, value]) => value))
-    auditRows.value = await researchApi.history({ ...params.value, ...supplied, limit: 30, offset: position })
-    offset.value = position
-  })
-}
-
-watch(tab, (key) => {
+watch(tab, (key, previous) => {
   error.value = ''
   createMode.value = ''
+  if (previous === 'objects') {
+    comparisonRequest.cancel()
+    profileRequest.cancel()
+    suggestionRequest.cancel()
+  }
+  if (key === 'objects' && searchDirty) search()
   if (key === 'data-import') emit('refresh-uploads')
   if (key === 'workflow') loadWorkflow()
   if (key === 'assistant') loadDrafts()
-  if (key === 'history') loadHistory(0)
-  history.replaceState({}, '', '?page=' + encodeURIComponent(key))
+  if (previous) history.replaceState({}, '', '?page=' + encodeURIComponent(key))
+}, { immediate: true })
+watch(selection, (ids) => {
+  comparisonRequest.cancel()
+  comparison.value = null
+  if (analysisScope.value === 'compare') {
+    analysis.value = null
+    if (ids.length < 2) analysisScope.value = profile.value ? 'object' : 'visible'
+  }
 })
 watch(analysisScope, () => { agentAction.value = 'analyze' })
-onMounted(() => {
-  refresh()
-  if (tab.value === 'data-import') emit('refresh-uploads')
-  if (tab.value === 'workflow') loadWorkflow()
-  if (tab.value === 'assistant') loadDrafts()
-  if (tab.value === 'history') loadHistory(0)
+onUnmounted(() => {
+  materials.reset()
+  workflow.reset()
+  drafts.reset()
+  projectRequest.cancel()
+  comparisonRequest.cancel()
+  profileRequest.cancel()
+  suggestionRequest.cancel()
 })
+onMounted(loadProjects)
 </script>
 
 <style>

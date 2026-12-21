@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "test": "vitest run",
+    "test:workspace": "npm run build && python ../scripts/check_workspace.py",
     "screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {

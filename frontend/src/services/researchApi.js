@@ -1,19 +1,30 @@
 import axios from 'axios'
 
 export const researchApi = {
-  objects: async (params) => (await axios.get('/research/objects', { params })).data,
+  async options(kinds, projectId, signal) {
+    const items = []
+    for (let offset = 0; ; offset += 100) {
+      const { data } = await axios.get('/research/object-options', {
+        params: { kinds, project_id: projectId || undefined, limit: 100, offset },
+        paramsSerializer: { indexes: null }, signal,
+      })
+      items.push(...data)
+      if (data.length < 100) return items
+    }
+  },
+  objects: async (params, signal) => (await axios.get('/research/objects', { params, signal })).data,
   object: async (id) => (await axios.get('/research/objects/' + encodeURIComponent(id))).data,
   create: async (data) => (await axios.post('/research/objects', data)).data,
   update: async (resource, id, data) => (await axios.patch('/research/' + resource + '/' + encodeURIComponent(id), data)).data,
   statistics: async (params) => (await axios.get('/research/statistics', { params })).data,
-  search: async (params) => (await axios.get('/research/materials/search', { params })).data,
-  profile: async (id) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/profile')).data,
-  suggestions: async (id) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/suggested-evidence')).data,
-  compare: async (object_ids) => (await axios.post('/research/material-objects/compare', { object_ids })).data,
-  history: async (params) => (await axios.get('/research/history', { params })).data,
+  search: async (params, signal) => (await axios.get('/research/materials/search', { params, signal })).data,
+  profile: async (id, signal) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/profile', { signal })).data,
+  suggestions: async (id, signal) => (await axios.get('/research/material-objects/' + encodeURIComponent(id) + '/suggested-evidence', { signal })).data,
+  compare: async (object_ids, signal) => (await axios.post('/research/material-objects/compare', { object_ids }, { signal })).data,
+  history: async (params, signal) => (await axios.get('/research/history', { params, signal })).data,
   import: async (id, action, data) => (await axios.post('/testing/data-uploads/' + encodeURIComponent(id) + '/' + action, data)).data,
   agent: async (data) => (await axios.post('/assistant/runs', data)).data,
-  drafts: async (params) => (await axios.get('/assistant/drafts', { params })).data,
+  drafts: async (params, signal) => (await axios.get('/assistant/drafts', { params, signal })).data,
   work: async (path, data) => (await axios.post('/research/' + path, data)).data,
   member: async (id, data) => (await axios.put('/research/projects/' + encodeURIComponent(id) + '/members', data)).data,
   formula: async (id) => (await axios.get('/research/formulas/' + encodeURIComponent(id) + '/versions')).data,
