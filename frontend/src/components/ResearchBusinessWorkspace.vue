@@ -24,7 +24,7 @@
               <option v-for="item in projects" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
-          <label>检索 <input v-model.trim="query" placeholder="名称、编号或指标" /></label>
+          <label>检索 <input v-model.trim="query" maxlength="120" placeholder="名称、编号或指标" /></label>
           <label>类型
             <select v-model="kind" @change="search">
               <option value="all">全部</option>
@@ -42,8 +42,8 @@
       <MaterialComparisonWorkspace v-if="comparison" :comparison="comparison"
         @close="comparison = null" @select-object="openProfile($event.id)" />
       <div v-else class="rd-table">
-        <p v-if="!results.length">暂无符合条件的研发对象。可从登记项目开始。</p>
-        <table v-else>
+        <p v-if="!results.length && !materials.state.loading && !materials.state.error">暂无符合条件的研发对象。可从登记项目开始。</p>
+        <table v-if="results.length">
           <thead><tr><th>对比</th><th>名称</th><th>类型</th><th>项目阶段</th><th>编号</th></tr></thead>
           <tbody><tr v-for="item in results" :key="item.id">
             <td><input v-model="selection" :value="item.id" :disabled="selection.length >= 4 && !selection.includes(item.id)"
@@ -52,7 +52,7 @@
             <td>{{ item.type_label }}</td><td>{{ item.stage }}</td><td><code>{{ item.id }}</code></td>
           </tr></tbody>
         </table>
-        <p v-if="results.length">显示 {{ results.length }} / {{ resultTotal }} 条。可按名称、编号或项目缩小检索范围。</p>
+        <ResearchPager :page="materials.page" :state="materials.state" :load="materials.load" />
       </div>
       <ResearchObjectWorkspace v-if="profile && !comparison" :key="profile.object.id"
         :profile="profile" :loading="false" @select-object="openProfile($event.id)" @navigate="navigate"
@@ -238,11 +238,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import DataImportWorkspace from './DataImportWorkspace.vue'
 import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
+import ResearchPager from './ResearchPager.vue'
+import { usePagedList } from '../services/pagedList.js'
 import ResearchStatistics from './ResearchStatistics.vue'
 import ResearchProjectActions from './ResearchProjectActions.vue'
 import ResearchWorkflowActions from './ResearchWorkflowActions.vue'
@@ -267,8 +269,8 @@ const query = ref('')
 const projectId = ref('')
 const projects = ref([])
 const rows = ref([])
-const results = ref([])
-const resultTotal = ref(0)
+const materials = usePagedList(researchApi.search, 50)
+const results = computed(() => materials.page.rows)
 const statisticsRevision = ref(0)
 const profile = ref(null)
 const suggestions = ref(null)
@@ -333,12 +335,9 @@ async function allObjects(params) {
   }
 }
 
-async function search() {
-  await safely(async () => {
-    const result = await researchApi.search({ ...params.value, q: query.value, scope: kind.value, limit: 50 })
-    results.value = result.results
-    resultTotal.value = result.total
-  })
+function search() {
+  comparison.value = null
+  return materials.search({ ...params.value, q: query.value, scope: kind.value })
 }
 
 async function refresh() {
@@ -526,6 +525,7 @@ watch(tab, (key) => {
   history.replaceState({}, '', '?page=' + encodeURIComponent(key))
 })
 watch(analysisScope, () => { agentAction.value = 'analyze' })
+onUnmounted(materials.reset)
 onMounted(() => {
   refresh()
   if (tab.value === 'data-import') emit('refresh-uploads')
