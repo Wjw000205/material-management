@@ -585,9 +585,10 @@ async def agent_run(request: AgentRunRequest, session: Session):
 
 
 @private.get("/assistant/drafts")
-def fetch_drafts(session: Session, limit: Limit = 30, offset: Offset = 0):
+def fetch_drafts(session: Session, limit: Limit = 30, offset: Offset = 0,
+                 status: Literal["pending", "confirmed", "discarded"] | None = None):
     with repository.transaction() as conn:
-        return list_drafts(conn, session["user"], limit, offset)
+        return list_drafts(conn, session["user"], limit, offset, status)
 
 
 @private.post("/assistant/drafts/{draft_id}/confirm")

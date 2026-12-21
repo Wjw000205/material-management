@@ -186,19 +186,23 @@
         <details><summary>输入对象与计算结果</summary><pre>{{ JSON.stringify(analysis.data, null, 2) }}</pre></details>
       </article>
       <h2>草稿</h2>
-      <p v-if="!draftRows.length">暂无草稿。</p>
-      <article v-for="draft in draftRows" :key="draft.draft_id" class="rd-panel rd-row">
-        <strong>{{ draft.title }}</strong> <span>{{ draft.status }}</span>
+      <div class="rd-row">
+        <label>草稿状态
+          <select v-model="draftStatus" @change="loadDrafts">
+            <option value="">全部状态</option>
+            <option v-for="(label, key) in draftLabels" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </label>
+      </div>
+      <article v-for="draft in drafts.page.rows" :key="draft.draft_id" class="rd-panel rd-row">
+        <strong>{{ draft.title }}</strong> <span>{{ draftLabels[draft.status] || draft.status }}</span>
         <code v-if="draft.application?.object_id">{{ draft.application.object_id }}</code>
         <el-button v-if="draft.status === 'pending' && user.role !== 'viewer'" :disabled="working"
           @click="applyDraft(draft, 'confirm')">确认办理</el-button>
         <el-button v-if="draft.status === 'pending' && user.role !== 'viewer'" :disabled="working"
           @click="applyDraft(draft, 'discard')">放弃</el-button>
       </article>
-      <div class="rd-row" v-if="draftOffset || draftRows.length === 30">
-        <el-button :disabled="!draftOffset" @click="loadDrafts(draftOffset - 30)">上一页</el-button>
-        <el-button :disabled="draftRows.length < 30" @click="loadDrafts(draftOffset + 30)">下一页</el-button>
-      </div>
+      <ResearchPager :list="drafts" empty="当前范围暂无草稿。" />
     </template>
 
     <ResearchProjectActions v-else-if="tab === 'project-admin'" :user="user" :projects="projects"
@@ -249,8 +253,9 @@ const suggestions = ref(null)
 const comparison = ref(null)
 const selection = ref([])
 const workflow = usePagedList(withLookahead(researchApi.objects))
-const draftRows = ref([])
-const draftOffset = ref(0)
+const drafts = usePagedList(withLookahead(researchApi.drafts))
+const draftLabels = { pending: '待确认', confirmed: '已确认', discarded: '已放弃' }
+const draftStatus = ref('')
 const notice = ref('')
 const error = ref('')
 const working = ref(false)
@@ -441,11 +446,8 @@ async function applyEdit() {
   working.value = false
 }
 
-async function loadDrafts(position = 0) {
-  await safely(async () => {
-    draftRows.value = await researchApi.drafts({ limit: 30, offset: position })
-    draftOffset.value = position
-  })
+function loadDrafts() {
+  return drafts.search({ status: draftStatus.value || undefined })
 }
 
 async function analyze() {
@@ -462,7 +464,10 @@ async function analyze() {
       version: profile.value.object.version, description: updateDescription.value, targets: JSON.parse(updateTargets.value),
     }
     analysis.value = await researchApi.agent(context)
-    await loadDrafts()
+    if (analysis.value.drafts?.length) {
+      draftStatus.value = 'pending'
+      await loadDrafts()
+    }
   })
   working.value = false
 }
@@ -472,8 +477,8 @@ async function applyDraft(draft, action) {
   await safely(async () => {
     const receipt = await researchApi.transition(draft.draft_id, action)
     notice.value = receipt.message
-    await loadDrafts(draftOffset.value)
-    await refresh()
+    await drafts.load(drafts.page.offset)
+    if (action === 'confirm') await refresh()
   })
   working.value = false
 }
@@ -489,6 +494,7 @@ watch(tab, (key) => {
 watch(analysisScope, () => { agentAction.value = 'analyze' })
 onUnmounted(materials.reset)
 onUnmounted(workflow.reset)
+onUnmounted(drafts.reset)
 onMounted(() => {
   refresh()
   if (tab.value === 'data-import') emit('refresh-uploads')

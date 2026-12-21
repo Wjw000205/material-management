@@ -516,3 +516,18 @@ def test_history_exclusive_end_date(api):
     assert api.get(path, headers=admin, params={**params, "until": day}).json() == []
     for start in (day, "9999-12-31"):
         assert api.get(path, headers=admin, params={"since": start, "until": day}).status_code == 422
+
+def test_draft_status_filter_respects_visibility_and_paging(api):
+    admin = login(api, "root-test")
+    pid, *_ = lineage(api, admin)
+    payload = {"module_key": "task-kanban", "action": "task", "object_id": pid,
+               "version": 1, "instruction": "安排校验任务"}
+    ids = sorted(api.post("/assistant/runs", headers=admin, json=payload).json()["drafts"][0]["draft_id"]
+                 for _ in range(2))
+    path = "/assistant/drafts"
+    assert api.post(f"{path}/{ids[0]}/discard", headers=admin).status_code == 200
+    for status, expected in (("discarded", ids[0]), ("pending", ids[1])):
+        params = {"status": status, "limit": 1}
+        assert api.get(path, headers=admin, params=params).json()[0]["draft_id"] == expected
+        assert api.get(path, headers=login(api, "rd-test"), params=params).json() == []
+    assert api.get(path, headers=admin, params={"status": "unknown"}).status_code == 422
