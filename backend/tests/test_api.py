@@ -1797,3 +1797,12 @@ def test_agent_draft_discard_keeps_page_data_unchanged():
     body = discard_response.json()
     assert body["status"] == "discarded"
     assert body["draft"]["status"] == "discarded"
+
+def test_search_page_keeps_facets_and_suggestions():
+    path = "/research/materials/search"
+    full = client.get(path, params={"q": "LLZO"}).json()
+    assert full["total"] > 1
+    for offset in (1, full["total"]):
+        page = client.get(path, params={"q": "LLZO", "limit": 1, "offset": offset}).json()
+        assert page == {**full, "results": full["results"][offset:offset + 1]}
+    assert client.get(path, params={"offset": -1}).status_code == 422

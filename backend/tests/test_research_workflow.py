@@ -495,3 +495,13 @@ def test_assistant_provider_typed_result(api, monkeypatch):
     assert [message["role"] for message in payload["messages"]] == ["system", "user"]
     failure = api.post("/assistant/runs", json=body, headers=admin).json()
     assert failure["mode"] == "deterministic" and failure["error"] == "ValidationError"
+
+def test_project_search_pages_are_scoped_and_stable(api):
+    admin = login(api, "root-test")
+    pid, _, _, _, samples = lineage(api, admin)
+    path = "/research/materials/search"
+    params = {"project_id": pid, "scope": "sample", "limit": 1}
+    pages = [api.get(path, headers=admin, params={**params, "offset": i}).json() for i in range(3)]
+    assert [page["total"] for page in pages] == [2, 2, 2]
+    assert [row["id"] for page in pages for row in page["results"]] == samples
+    assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404

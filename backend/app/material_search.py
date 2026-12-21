@@ -512,7 +512,7 @@ def _match_entity(entity: dict[str, Any], query: str) -> tuple[int, list[str]] |
     return score, matched_fields
 
 
-def search_material_entities(query="", scope="all", limit=24, *, entities=None, demo=True):
+def search_material_entities(query="", scope="all", limit=24, *, offset=0, entities=None, demo=True):
     if scope != "all" and scope not in TYPE_LABELS:
         raise ValueError(f"Unsupported material search scope: {scope}")
 
@@ -526,10 +526,10 @@ def search_material_entities(query="", scope="all", limit=24, *, entities=None, 
 
     facets = Counter(item["entity_type"] for item in matched)
     scoped = matched if scope == "all" else [item for item in matched if item["entity_type"] == scope]
-    scoped.sort(key=lambda item: (-item["score"], TYPE_ORDER[item["entity_type"]], item["title"]))
+    scoped.sort(key=lambda item: (-item["score"], TYPE_ORDER[item["entity_type"]], item["title"], item["id"]))
 
     results = []
-    for item in scoped[:limit]:
+    for item in scoped[offset:offset + limit]:
         results.append({key: value for key, value in item.items() if key not in {"keywords", "priority"}})
 
     facet_items = [
@@ -541,8 +541,8 @@ def search_material_entities(query="", scope="all", limit=24, *, entities=None, 
     ]
 
     suggestions = SCOPE_SUGGESTIONS.get(scope, SCOPE_SUGGESTIONS["all"]) if demo else []
-    if query and results:
-        suggestions = list(dict.fromkeys([results[0]["family"], results[0]["title"], *suggestions]))[:5]
+    if query and scoped:
+        suggestions = list(dict.fromkeys([scoped[0]["family"], scoped[0]["title"], *suggestions]))[:5]
 
     return {
         "query": query,

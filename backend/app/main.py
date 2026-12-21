@@ -343,7 +343,7 @@ def list_materials(session: Session, limit: Limit = 50, offset: Offset = 0):
 def material_search(
     session: Session, q: str = Query(default="", max_length=120),
     scope: Literal["all", "material", "formula", "project", "sample", "batch", "characterization", "test"] = "all",
-    limit: int = Query(default=24, ge=1, le=50), project_id: str | None = None,
+    limit: int = Query(default=24, ge=1, le=50), project_id: str | None = None, offset: Offset = 0,
 ):
     with repository.transaction() as conn:
         records = list_objects(conn, session["user"], project_id=project_id)
@@ -352,7 +352,7 @@ def material_search(
     if repository.demo and not project_id:
         from .material_search import build_material_search_index
         entities.extend(build_material_search_index())
-    return search_material_entities(q.strip(), scope, limit, entities=entities, demo=repository.demo)
+    return search_material_entities(q.strip(), scope, limit, offset=offset, entities=entities, demo=repository.demo)
 
 
 def _get_profile(conn, user, object_id):
