@@ -258,6 +258,16 @@ def research_objects(session: Session, kind: str | None = None, project_id: str 
                             limit=limit, offset=offset)
 
 
+@private.get("/research/object-options")
+def object_options(session: Session, kinds: list[str] = Query(min_length=1, max_length=7),
+                   project_id: str | None = None, limit: Limit = 100, offset: Offset = 0):
+    if not set(kinds) <= SCAN_KINDS:
+        raise HTTPException(422, "请选择有效的研发对象类型")
+    with repository.transaction() as conn:
+        return list_objects(conn, session["user"], kinds=kinds, project_id=project_id,
+                            options_only=True, limit=limit, offset=offset)
+
+
 @private.get("/research/objects/{object_id}")
 def research_object(object_id: str, session: Session):
     with repository.transaction() as conn:

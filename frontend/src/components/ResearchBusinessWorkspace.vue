@@ -33,11 +33,11 @@
           </label>
           <el-button native-type="submit">搜索</el-button>
         </form>
-        <el-button v-if="user.role !== 'viewer'" type="primary" @click="showForm('objects')">登记研发对象</el-button>
+        <el-button v-if="user.role !== 'viewer'" type="primary" @click="createMode = 'objects'">登记研发对象</el-button>
         <el-button :disabled="selection.length < 2" @click="compare">比较（{{ selection.length }}/4）</el-button>
       </div>
       <ResearchStatistics :project-id="projectId" :kind="kind" :revision="statisticsRevision" />
-      <ResearchCreateForm v-if="createMode === 'objects'" :rows="eligibleRows" :preferred="kind"
+      <ResearchCreateForm v-if="createMode === 'objects'" :project-id="projectId" :preferred="kind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
       <MaterialComparisonWorkspace v-if="comparison" :comparison="comparison"
         @close="comparison = null" @select-object="openProfile($event.id)" />
@@ -107,9 +107,9 @@
             <option v-for="key in workflows" :key="key" :value="key">{{ typeLabels[key] }}</option>
           </select>
         </label>
-        <el-button v-if="user.role !== 'viewer' && flowKind !== 'artifact'" @click="showForm('workflow')">新建{{ typeLabels[flowKind] }}</el-button>
+        <el-button v-if="user.role !== 'viewer' && flowKind !== 'artifact'" @click="createMode = 'workflow'">新建{{ typeLabels[flowKind] }}</el-button>
       </div>
-      <ResearchCreateForm v-if="createMode === 'workflow'" :key="flowKind" :rows="eligibleRows" :preferred="flowKind"
+      <ResearchCreateForm v-if="createMode === 'workflow'" :key="flowKind" :project-id="projectId" :preferred="flowKind"
         :current="profile?.object" @saved="saved" @cancel="createMode = ''" />
       <article v-for="item in workflow.page.rows" :key="item.id" class="rd-panel">
         <div class="rd-row">
@@ -244,7 +244,6 @@ const flowKind = ref('task')
 const query = ref('')
 const projectId = ref('')
 const projects = ref([])
-const rows = ref([])
 const materials = usePagedList(researchApi.search, 50)
 const results = computed(() => materials.page.rows)
 const statisticsRevision = ref(0)
@@ -274,10 +273,6 @@ const batchDate = ref('')
 const updateDescription = ref('')
 const updateTargets = ref('[]')
 const params = computed(() => ({ project_id: projectId.value || undefined }))
-const eligibleRows = computed(() => {
-  if (!projectId.value) return rows.value
-  return rows.value.filter((item) => item.id === projectId.value || item.project_id === projectId.value)
-})
 const transitions = computed(() => {
   if (editing.value?.kind === 'task') return { open: '待办理', in_progress: '进行中', completed: '已完成', cancelled: '取消' }
   if (editing.value?.kind === 'review') return { approved: '通过', rejected: '退回' }
@@ -299,15 +294,6 @@ async function safely(callback) {
   catch (failure) { error.value = requestError(failure) }
 }
 
-async function allObjects(params) {
-  const items = []
-  for (let offset = 0; ; offset += 100) {
-    const page = await researchApi.objects({ ...params, limit: 100, offset })
-    items.push(...page)
-    if (page.length < 100) return items
-  }
-}
-
 function search() {
   comparison.value = null
   return materials.search({ ...params.value, q: query.value, scope: kind.value })
@@ -315,16 +301,9 @@ function search() {
 
 async function refresh() {
   await safely(async () => {
-    projects.value = await allObjects({ kind: 'project' })
+    projects.value = await researchApi.options(['project'])
     statisticsRevision.value += 1
     await search()
-  })
-}
-
-async function showForm(mode) {
-  await safely(async () => {
-    rows.value = await allObjects(params.value)
-    createMode.value = mode
   })
 }
 

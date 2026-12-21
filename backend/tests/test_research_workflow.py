@@ -531,3 +531,15 @@ def test_draft_status_filter_respects_visibility_and_paging(api):
         assert api.get(path, headers=admin, params=params).json()[0]["draft_id"] == expected
         assert api.get(path, headers=login(api, "rd-test"), params=params).json() == []
     assert api.get(path, headers=admin, params={"status": "unknown"}).status_code == 422
+
+def test_parent_options_project_only_required_fields(api):
+    admin = login(api, "root-test")
+    pid, _, _, batches, samples = lineage(api, admin)
+    path = "/research/object-options"
+    params = {"project_id": pid, "kinds": ["batch", "sample"]}
+    rows = api.get(path, headers=admin, params=params).json()
+    assert {row["id"] for row in rows} == set(batches + samples)
+    assert all(set(row) == {"id", "kind", "name", "version"} for row in rows)
+    assert api.get(path, headers=admin, params={**params, "limit": 1, "offset": 2}).json() == rows[2:3]
+    assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404
+    assert api.get(path, headers=admin, params={"kinds": "task"}).status_code == 422

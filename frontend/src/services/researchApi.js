@@ -1,6 +1,17 @@
 import axios from 'axios'
 
 export const researchApi = {
+  async options(kinds, projectId, signal) {
+    const items = []
+    for (let offset = 0; ; offset += 100) {
+      const { data } = await axios.get('/research/object-options', {
+        params: { kinds, project_id: projectId || undefined, limit: 100, offset },
+        paramsSerializer: { indexes: null }, signal,
+      })
+      items.push(...data)
+      if (data.length < 100) return items
+    }
+  },
   objects: async (params, signal) => (await axios.get('/research/objects', { params, signal })).data,
   object: async (id) => (await axios.get('/research/objects/' + encodeURIComponent(id))).data,
   create: async (data) => (await axios.post('/research/objects', data)).data,

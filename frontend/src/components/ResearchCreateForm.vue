@@ -7,8 +7,8 @@
     </label>
     <label>名称 <input v-model.trim="name" maxlength="200" required /></label>
     <label v-if="definition.parent">上级对象
-      <select v-model="parentId" required>
-        <option value="" disabled>请选择</option>
+      <select v-model="parentId" :disabled="loading" required>
+        <option value="" disabled>{{ loading ? '正在加载…' : parents.length ? '请选择' : '暂无可选对象' }}</option>
         <option v-for="item in parents" :key="item.id" :value="item.id">{{ item.name }} · {{ item.id }}</option>
       </select>
     </label>
@@ -24,7 +24,7 @@
     </label>
     <label>说明 <textarea v-model.trim="description" rows="2" :required="['evidence_link', 'risk_assessment'].includes(kind)" /></label>
     <div>
-      <el-button native-type="submit" type="primary" :loading="busy">保存{{ typeLabels[kind] }}</el-button>
+      <el-button native-type="submit" type="primary" :loading="busy" :disabled="loading || (Boolean(definition.parent) && !parentId)">保存{{ typeLabels[kind] }}</el-button>
       <el-button @click="emit('cancel')">取消</el-button>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -36,7 +36,7 @@ import { computed, ref, watch } from 'vue'
 import { requestError, researchApi } from '../services/researchApi.js'
 import { definitions, typeLabels } from '../data/researchForms.js'
 
-const props = defineProps({ rows: { type: Array, required: true }, preferred: String, current: Object })
+const props = defineProps({ projectId: String, preferred: String, current: Object })
 const emit = defineEmits(['saved', 'cancel'])
 const available = Object.keys(definitions)
 const kind = ref(available.includes(props.preferred) ? props.preferred : 'project')
@@ -47,12 +47,30 @@ const values = ref({})
 const busy = ref(false)
 const error = ref('')
 const definition = computed(() => definitions[kind.value])
-const parents = computed(() => props.rows.filter((row) => definition.value.parent?.includes(row.kind)))
+const parents = ref([])
+const loading = ref(false)
 
-watch(kind, () => {
+watch([kind, () => props.projectId], async (_, previous, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  error.value = ''
   values.value = Object.fromEntries(definition.value.fields.map((field) => [field.key, field.default ?? '']))
-  parentId.value = parents.value.some((item) => item.id === props.current?.id) ? props.current.id :
-    parents.value.length === 1 ? parents.value[0].id : ''
+  parents.value = []
+  parentId.value = ''
+  const kinds = definition.value.parent
+  loading.value = Boolean(kinds)
+  if (!kinds) return
+  try {
+    const items = await researchApi.options(kinds, props.projectId, controller.signal)
+    if (controller.signal.aborted) return
+    parents.value = items
+    parentId.value = items.some((item) => item.id === props.current?.id) ? props.current.id :
+      items.length === 1 ? items[0].id : ''
+  } catch (failure) {
+    if (!controller.signal.aborted) error.value = requestError(failure)
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
 }, { immediate: true })
 
 async function submit() {
