@@ -64,6 +64,7 @@
             <el-icon><Refresh /></el-icon>
           </button>
         </header>
+        <slot name="pagination" />
         <div v-if="loading" class="upload-history-empty">正在读取存储记录</div>
         <div v-else-if="!uploads.length" class="upload-history-empty">暂无真实上传数据</div>
         <template v-else>
@@ -327,6 +328,7 @@ watch(() => props.uploading, (uploading, previous) => {
 .upload-error { margin: 0; padding: 8px 14px; border-bottom: 1px solid #d5a8b5; background: #faedf1; color: #9d3154; font-size: 12px; }
 .upload-workbench-body { display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 410px; }
 .upload-history { border-right: 1px solid #c8d7d8; background: #edf4f3; }
+.upload-history :slotted(.rd-row) { padding: 8px 12px; font-size: 12px; }
 .upload-history > header { display: flex; align-items: center; justify-content: space-between; min-height: 50px; padding: 8px 12px; border-bottom: 1px solid #c8d7d8; }
 .upload-history > header span, .upload-visual-head span { display: block; color: #168f86; font-size: 10px; font-weight: 800; }
 .upload-history > header strong { display: block; font-size: 13px; }

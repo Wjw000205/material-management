@@ -420,8 +420,8 @@ async def create_data_upload(
 @private.get("/testing/data-uploads")
 def list_data_uploads(session: Session, module_key: str = "data-import", limit: Limit = 20, offset: Offset = 0):
     with repository.transaction() as conn:
-        uploads = list_uploads(conn, session["user"], limit, offset) if module_key == "data-import" else []
-    return {"total": len(uploads), "uploads": uploads, "storage": repository.source}
+        total, items = list_uploads(conn, session["user"], limit, offset) if module_key == "data-import" else (0, [])
+    return {"total": total, "uploads": items, "storage": repository.source}
 
 
 @private.get("/testing/data-uploads/{upload_id}")

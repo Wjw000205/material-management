@@ -543,3 +543,14 @@ def test_parent_options_project_only_required_fields(api):
     assert api.get(path, headers=admin, params={**params, "limit": 1, "offset": 2}).json() == rows[2:3]
     assert api.get(path, headers=login(api, "rd-test"), params=params).status_code == 404
     assert api.get(path, headers=admin, params={"kinds": "task"}).status_code == 422
+
+def test_upload_count_includes_only_visible_files_across_pages(api):
+    admin = login(api, "root-test")
+    researcher = login(api, "rd-test")
+    ids = {upload_csv(api, admin)["upload_id"] for _ in range(2)}
+    path = "/testing/data-uploads"
+    pages = [api.get(path, headers=admin, params={"limit": 1, "offset": i}).json() for i in range(3)]
+    assert [page["total"] for page in pages] == [2, 2, 2]
+    assert {row["upload_id"] for page in pages for row in page["uploads"]} == ids
+    assert api.get(path, headers=researcher).json()["total"] == 0
+    assert api.get(path, headers=admin, params={"module_key": "other"}).json()["total"] == 0

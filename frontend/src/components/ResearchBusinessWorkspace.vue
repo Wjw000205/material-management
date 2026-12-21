@@ -89,11 +89,15 @@
       </section>
     </template>
 
-    <DataImportWorkspace v-else-if="tab === 'data-import'" formal :uploads="uploads" :loading="loadingUploads"
+    <DataImportWorkspace v-else-if="tab === 'data-import'" formal :uploads="uploadList.page.rows" :loading="uploadList.state.loading"
       :uploading="uploading" :error="uploadError" :selected-upload-id="uploadId"
       :sample-id="profile?.object?.entity_type === 'sample' ? profile.object.id : ''"
       @upload="emit('upload', $event)" @refresh="emit('refresh-uploads')" @select="emit('select-upload', $event)"
-      @download="emit('download', $event)" @remove="emit('remove', $event)" @imported="imported" />
+      @download="emit('download', $event)" @remove="emit('remove', $event)" @imported="imported">
+      <template #pagination>
+        <ResearchPager v-if="uploadList.page.rows.length || uploadList.state.error" :list="uploadList" />
+      </template>
+    </DataImportWorkspace>
 
     <template v-else-if="tab === 'workflow'">
       <div class="rd-row">
@@ -233,7 +237,7 @@ import { lineageKinds, priorities, typeLabels } from '../data/researchForms.js'
 import { requestError, researchApi } from '../services/researchApi.js'
 
 const props = defineProps({
-  user: { type: Object, required: true }, uploads: Array, loadingUploads: Boolean, uploading: Boolean,
+  user: { type: Object, required: true }, uploadList: { type: Object, required: true }, uploading: Boolean,
   uploadError: String, uploadId: String,
 })
 const emit = defineEmits(['logout', 'upload', 'refresh-uploads', 'select-upload', 'download', 'remove'])
