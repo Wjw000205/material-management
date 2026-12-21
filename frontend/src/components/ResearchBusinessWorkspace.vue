@@ -220,6 +220,7 @@ import MaterialComparisonWorkspace from './MaterialComparisonWorkspace.vue'
 import ResearchCreateForm from './ResearchCreateForm.vue'
 import ResearchHistory from './ResearchHistory.vue'
 import ResearchPager from './ResearchPager.vue'
+import { latestRequest } from '../services/latestRequest.js'
 import { usePagedList, withLookahead } from '../services/pagedList.js'
 import ResearchStatistics from './ResearchStatistics.vue'
 import ResearchProjectActions from './ResearchProjectActions.vue'
@@ -244,6 +245,10 @@ const flowKind = ref('task')
 const query = ref('')
 const projectId = ref('')
 const projects = ref([])
+const projectRequest = latestRequest()
+const profileRequest = latestRequest()
+const suggestionRequest = latestRequest()
+let searchDirty = true
 const materials = usePagedList(researchApi.search, 50)
 const results = computed(() => materials.page.rows)
 const statisticsRevision = ref(0)
@@ -295,46 +300,69 @@ async function safely(callback) {
 }
 
 function search() {
+  searchDirty = false
   comparison.value = null
   return materials.search({ ...params.value, q: query.value, scope: kind.value })
 }
 
-async function refresh() {
-  await safely(async () => {
-    projects.value = await researchApi.options(['project'])
-    statisticsRevision.value += 1
-    await search()
-  })
+function loadProjects() {
+  return safely(() => projectRequest.run(
+    (signal) => researchApi.options(['project'], undefined, signal),
+    (items) => { projects.value = items },
+  ))
 }
 
-async function changeProject() {
+async function refresh() {
+  statisticsRevision.value += 1
+  searchDirty = true
+  await Promise.all([loadProjects(), tab.value === 'objects' && search()])
+}
+
+function clearProfile() {
+  profileRequest.cancel()
+  suggestionRequest.cancel()
+  profile.value = null
+  suggestions.value = null
+  analysisScope.value = 'visible'
+  analysis.value = null
+}
+
+function resetProject() {
+  clearProfile()
   selection.value = []
   comparison.value = null
-  profile.value = null
   createMode.value = ''
-  if (tab.value === 'workflow') await loadWorkflow()
-  else await refresh()
+  searchDirty = true
+  materials.reset()
 }
 
-async function openProfile(id) {
-  await safely(async () => {
-    profile.value = await researchApi.profile(id)
-    suggestions.value = null
-    comparison.value = null
-    analysisScope.value = 'object'
-    agentAction.value = 'analyze'
-    tab.value = 'objects'
-  })
+function changeProject() {
+  resetProject()
+  if (tab.value === 'workflow') return loadWorkflow()
+  return search()
+}
+
+function openProfile(id) {
+  clearProfile()
+  return safely(() => profileRequest.run(
+    (signal) => researchApi.profile(id, signal),
+    (result) => {
+      profile.value = result
+      comparison.value = null
+      analysisScope.value = 'object'
+      agentAction.value = 'analyze'
+    },
+  ))
 }
 
 async function showSuggestions(event) {
   if (event && !event.target.open) return
   const id = profile.value?.object.id
   if (!id) return
-  await safely(async () => {
-    const items = await researchApi.suggestions(id)
-    if (profile.value?.object.id === id) suggestions.value = items
-  })
+  await safely(() => suggestionRequest.run(
+    (signal) => researchApi.suggestions(id, signal),
+    (items) => { suggestions.value = items },
+  ))
 }
 
 async function linkEvidence(item) {
@@ -352,8 +380,11 @@ async function linkEvidence(item) {
     await researchApi.create({ kind: 'evidence_link', name: '参考 ' + item.title.slice(0, 195),
       description: reason, parent_id: parent, target_id: item.id })
     if (profile.value?.object.id === parent) {
-      profile.value = await researchApi.profile(parent)
-      await showSuggestions()
+      await profileRequest.run(
+        (signal) => researchApi.profile(parent, signal),
+        (result) => { profile.value = result },
+      )
+      if (profile.value?.object.id === parent) await showSuggestions()
     }
   })
 }
@@ -365,17 +396,19 @@ async function compare() {
 async function saved(item) {
   createMode.value = ''
   notice.value = '已保存 ' + item.name
-  if (item.kind === 'project') projectId.value = item.id
+  if (item.kind === 'project') {
+    resetProject()
+    projectId.value = item.id
+  }
   await refresh()
   if (tab.value === 'workflow') await loadWorkflow()
-  else await openProfile(item.id)
+  else if (tab.value === 'objects' && lineageKinds.includes(item.kind)) await openProfile(item.id)
 }
 
 async function imported(receipt) {
   emit('refresh-uploads')
   notice.value = '测试数据已导入 · ' + receipt.test_id
-  await refresh()
-  await safely(async () => { profile.value = await researchApi.profile(receipt.mapping.sample_id) })
+  await Promise.all([refresh(), openProfile(receipt.mapping.sample_id)])
 }
 
 function navigate(module) {
@@ -462,24 +495,29 @@ async function applyDraft(draft, action) {
   working.value = false
 }
 
-watch(tab, (key) => {
+watch(tab, (key, previous) => {
   error.value = ''
   createMode.value = ''
+  if (previous === 'objects') {
+    profileRequest.cancel()
+    suggestionRequest.cancel()
+  }
+  if (key === 'objects' && searchDirty) search()
   if (key === 'data-import') emit('refresh-uploads')
   if (key === 'workflow') loadWorkflow()
   if (key === 'assistant') loadDrafts()
-  history.replaceState({}, '', '?page=' + encodeURIComponent(key))
-})
+  if (previous) history.replaceState({}, '', '?page=' + encodeURIComponent(key))
+}, { immediate: true })
 watch(analysisScope, () => { agentAction.value = 'analyze' })
-onUnmounted(materials.reset)
-onUnmounted(workflow.reset)
-onUnmounted(drafts.reset)
-onMounted(() => {
-  refresh()
-  if (tab.value === 'data-import') emit('refresh-uploads')
-  if (tab.value === 'workflow') loadWorkflow()
-  if (tab.value === 'assistant') loadDrafts()
+onUnmounted(() => {
+  materials.reset()
+  workflow.reset()
+  drafts.reset()
+  projectRequest.cancel()
+  profileRequest.cancel()
+  suggestionRequest.cancel()
 })
+onMounted(loadProjects)
 </script>
 
 <style>
